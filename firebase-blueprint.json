@@ -1,0 +1,188 @@
+{
+  "entities": {
+    "product": {
+      "title": "Product",
+      "description": "A base product model",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "type": { "type": "string", "enum": ["SPARE_PART", "ACCESSORY"] },
+        "categoryId": { "type": "string", "maxLength": 50 },
+        "brandId": { "type": "string", "maxLength": 50 },
+        "description": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["name", "type", "active", "createdAt", "updatedAt"]
+    },
+    "productVariant": {
+      "title": "Product Variant",
+      "description": "A specific variant of a product with SKU and stock",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 50 },
+        "sku": { "type": "string", "maxLength": 50, "pattern": "^[a-zA-Z0-9_\\\\-]+$" },
+        "qualityId": { "type": "string", "maxLength": 50 },
+        "technologyId": { "type": "string", "maxLength": 50 },
+        "salePrice": { "type": "number" },
+        "averageCost": { "type": "number" },
+        "currentStock": { "type": "number" },
+        "minimumStock": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["productId", "sku", "salePrice", "averageCost", "currentStock", "minimumStock", "active", "createdAt", "updatedAt"]
+    },
+    "stockMovement": {
+      "title": "Stock Movement",
+      "description": "Ledger entry for stock changes",
+      "type": "object",
+      "properties": {
+        "variantId": { "type": "string", "maxLength": 50 },
+        "movementType": { "type": "string", "enum": ["PURCHASE", "SALE", "REPAIR_USAGE", "ADJUSTMENT_IN", "ADJUSTMENT_OUT", "REVERSAL"] },
+        "quantity": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "referenceType": { "type": "string", "enum": ["PURCHASE", "SALE", "REPAIR", "ADJUSTMENT"] },
+        "referenceId": { "type": "string", "maxLength": 50 },
+        "reason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string" },
+        "userId": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["variantId", "movementType", "quantity", "unitCost", "referenceType", "referenceId", "createdAt", "userId"]
+    },
+    "sale": {
+      "title": "Sale",
+      "description": "A sale transaction",
+      "type": "object",
+      "properties": {
+        "saleNumber": { "type": "string", "maxLength": 50 },
+        "saleDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["DRAFT", "CONFIRMED", "CANCELLED"] },
+        "subtotal": { "type": "number" },
+        "total": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "totalProfit": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "userId": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["saleNumber", "saleDate", "status", "subtotal", "total", "totalCost", "totalProfit", "createdAt", "updatedAt", "userId"]
+    },
+    "saleItem": {
+      "title": "Sale Item",
+      "description": "A single line item in a sale",
+      "type": "object",
+      "properties": {
+        "saleId": { "type": "string", "maxLength": 50 },
+        "variantId": { "type": "string", "maxLength": 50 },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "total": { "type": "number" },
+        "profit": { "type": "number" }
+      },
+      "required": ["saleId", "variantId", "quantity", "unitPrice", "unitCost", "total", "profit"]
+    },
+    "repair": {
+      "title": "Repair",
+      "description": "A repair job",
+      "type": "object",
+      "properties": {
+        "repairNumber": { "type": "string", "maxLength": 50 },
+        "deviceBrand": { "type": "string", "maxLength": 50 },
+        "deviceModel": { "type": "string", "maxLength": 50 },
+        "imei": { "type": "string", "maxLength": 50 },
+        "serialNumber": { "type": "string", "maxLength": 50 },
+        "deviceCondition": { "type": "string", "maxLength": 200 },
+        "accessoriesReceived": { "type": "string", "maxLength": 200 },
+        "problemReported": { "type": "string", "maxLength": 500 },
+        "diagnosis": { "type": "string", "maxLength": 500 },
+        "workPerformed": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["NEW", "DIAGNOSIS", "WAITING_FOR_PART", "IN_REPAIR", "COMPLETED", "DELIVERED", "CANCELLED"] },
+        "repairPrice": { "type": "number" },
+        "partsCost": { "type": "number" },
+        "profit": { "type": "number" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "userId": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["repairNumber", "status", "repairPrice", "partsCost", "profit", "createdAt", "updatedAt", "userId"]
+    },
+    "repairPart": {
+      "title": "Repair Part",
+      "description": "A part used in a repair",
+      "type": "object",
+      "properties": {
+        "repairId": { "type": "string", "maxLength": 50 },
+        "variantId": { "type": "string", "maxLength": 50 },
+        "quantity": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "totalCost": { "type": "number" }
+      },
+      "required": ["repairId", "variantId", "quantity", "unitCost", "totalCost"]
+    },
+    "purchase": {
+      "title": "Purchase",
+      "description": "A purchase order",
+      "type": "object",
+      "properties": {
+        "purchaseNumber": { "type": "string", "maxLength": 50 },
+        "supplierId": { "type": "string", "maxLength": 50 },
+        "referenceNumber": { "type": "string", "maxLength": 50 },
+        "purchaseDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["DRAFT", "CONFIRMED", "CANCELLED"] },
+        "subtotal": { "type": "number" },
+        "total": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "userId": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["purchaseNumber", "purchaseDate", "status", "subtotal", "total", "createdAt", "updatedAt", "userId"]
+    },
+    "purchaseItem": {
+      "title": "Purchase Item",
+      "description": "A single line item in a purchase",
+      "type": "object",
+      "properties": {
+        "purchaseId": { "type": "string", "maxLength": 50 },
+        "variantId": { "type": "string", "maxLength": 50 },
+        "quantity": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "totalCost": { "type": "number" }
+      },
+      "required": ["purchaseId", "variantId", "quantity", "unitCost", "totalCost"]
+    },
+    "auditLog": {
+      "title": "Audit Log",
+      "description": "An audit log of actions",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 100 },
+        "entityType": { "type": "string", "maxLength": 50 },
+        "entityId": { "type": "string", "maxLength": 50 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string" },
+        "userId": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["action", "entityType", "entityId", "createdAt", "userId"]
+    }
+  },
+  "firestore": {
+    "products": { "schema": { "$ref": "#/entities/product" }, "description": "All products" },
+    "productVariants": { "schema": { "$ref": "#/entities/productVariant" }, "description": "All product variants" },
+    "stockMovements": { "schema": { "$ref": "#/entities/stockMovement" }, "description": "Stock movement ledger" },
+    "sales": { "schema": { "$ref": "#/entities/sale" }, "description": "All sales" },
+    "sales/{saleId}/items": { "schema": { "$ref": "#/entities/saleItem" }, "description": "Items for a sale" },
+    "repairs": { "schema": { "$ref": "#/entities/repair" }, "description": "All repairs" },
+    "repairs/{repairId}/parts": { "schema": { "$ref": "#/entities/repairPart" }, "description": "Parts for a repair" },
+    "purchases": { "schema": { "$ref": "#/entities/purchase" }, "description": "All purchases" },
+    "purchases/{purchaseId}/items": { "schema": { "$ref": "#/entities/purchaseItem" }, "description": "Items for a purchase" },
+    "auditLogs": { "schema": { "$ref": "#/entities/auditLog" }, "description": "Audit logs" }
+  }
+}

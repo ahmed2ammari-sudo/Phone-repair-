@@ -1,0 +1,111 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Catalog - Generally read-only for now, but we allow create/update by authenticated users
+    match /categories/{id} { allow read, write: if isSignedIn(); }
+    match /brands/{id} { allow read, write: if isSignedIn(); }
+    match /qualityGrades/{id} { allow read, write: if isSignedIn(); }
+    match /technologies/{id} { allow read, write: if isSignedIn(); }
+    match /deviceModels/{id} { allow read, write: if isSignedIn(); }
+    match /deviceBrands/{id} { allow read, write: if isSignedIn(); }
+    match /suppliers/{id} { allow read, write: if isSignedIn(); }
+    match /products/{id} { allow read, write: if isSignedIn(); }
+
+    // Core Inventory
+    match /productVariants/{variantId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() 
+        && request.resource.data.currentStock >= 0
+        && request.resource.data.averageCost >= 0;
+        
+      allow update: if isSignedIn() 
+        && request.resource.data.currentStock >= 0
+        && request.resource.data.averageCost >= 0
+        && (
+           request.resource.data.currentStock == resource.data.currentStock
+           ||
+           (
+             request.resource.data.lastMovementId != null
+             && existsAfter(/databases/$(database)/documents/stockMovements/$(request.resource.data.lastMovementId))
+             && getAfter(/databases/$(database)/documents/stockMovements/$(request.resource.data.lastMovementId)).data.variantId == variantId
+           )
+        );
+      allow delete: if false;
+    }
+
+    match /stockMovements/{movementId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.variantId != null
+        && request.resource.data.quantity != 0;
+      allow update: if false; // NEVER modify a movement
+      allow delete: if false; // NEVER delete a movement
+    }
+
+    // Transactions
+    match /purchases/{purchaseId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn()
+        && (resource.data.status == 'DRAFT' 
+            || (resource.data.status == 'CONFIRMED' && request.resource.data.status == 'CANCELLED'));
+      allow delete: if isSignedIn() && resource.data.status == 'DRAFT';
+      
+      match /items/{itemId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() 
+          && getAfter(/databases/$(database)/documents/purchases/$(purchaseId)).data.status == 'CONFIRMED';
+        allow update, delete: if false;
+      }
+    }
+
+    match /sales/{saleId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn()
+        && (resource.data.status == 'DRAFT' 
+            || (resource.data.status == 'CONFIRMED' && request.resource.data.status == 'CANCELLED'));
+      allow delete: if isSignedIn() && resource.data.status == 'DRAFT';
+      
+      match /items/{itemId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() 
+          && getAfter(/databases/$(database)/documents/sales/$(saleId)).data.status == 'CONFIRMED';
+        allow update, delete: if false;
+      }
+    }
+
+    match /repairs/{repairId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn();
+      allow delete: if isSignedIn() && resource.data.status == 'NEW';
+
+      match /parts/{partId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() 
+          && getAfter(/databases/$(database)/documents/repairs/$(repairId)).data.status != 'DELIVERED';
+        allow update, delete: if false;
+      }
+    }
+
+    match /auditLogs/{logId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}
