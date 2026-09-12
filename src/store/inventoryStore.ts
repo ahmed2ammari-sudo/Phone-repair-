@@ -15,6 +15,7 @@ interface InventoryState {
   
   loading: boolean;
   initialized: boolean;
+  error: string | null;
   
   initialize: () => void;
   getVariantBySku: (sku: string) => ProductVariant | undefined;
@@ -32,37 +33,54 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
   suppliers: [],
   loading: true,
   initialized: false,
-
+  error: null,
   initialize: () => {
     if (get().initialized) return;
-
-    set({ loading: true });
+    set({ loading: true, error: null });
     
+    const handleError = (error: any, collectionName: string) => {
+      console.error(`Firestore Error [${collectionName}]:`, error);
+      set({ error: `Failed to load ${collectionName}: ${error.message}` });
+    };
+
     // Subscribe to multiple collections
-    const unsubProducts = onSnapshot(query(collection(db, 'products'), where('active', '==', true)), (snap) => {
-      set({ products: snap.docs.map(d => ({ id: d.id, ...d.data() } as Product)) });
-    });
+    const unsubProducts = onSnapshot(query(collection(db, 'products'), where('active', '==', true)), 
+      (snap) => set({ products: snap.docs.map(d => ({ id: d.id, ...d.data() } as Product)) }),
+      (err) => handleError(err, 'products')
+    );
     
-    const unsubVariants = onSnapshot(query(collection(db, 'productVariants'), where('active', '==', true)), (snap) => {
-      set({ variants: snap.docs.map(d => ({ id: d.id, ...d.data() } as ProductVariant)) });
-      set({ loading: false, initialized: true });
-    });
+    const unsubVariants = onSnapshot(query(collection(db, 'productVariants'), where('active', '==', true)), 
+      (snap) => {
+        set({ variants: snap.docs.map(d => ({ id: d.id, ...d.data() } as ProductVariant)) });
+        set({ loading: false, initialized: true });
+      },
+      (err) => handleError(err, 'productVariants')
+    );
     
-    const unsubCategories = onSnapshot(collection(db, 'categories'), (snap) => {
-      set({ categories: snap.docs.map(d => ({ id: d.id, ...d.data() } as Category)) });
-    });
+    const unsubCategories = onSnapshot(collection(db, 'categories'), 
+      (snap) => set({ categories: snap.docs.map(d => ({ id: d.id, ...d.data() } as Category)) }),
+      (err) => handleError(err, 'categories')
+    );
 
-    const unsubQualities = onSnapshot(collection(db, 'qualityGrades'), (snap) => {
-      set({ qualities: snap.docs.map(d => ({ id: d.id, ...d.data() } as QualityGrade)) });
-    });
+    const unsubBrands = onSnapshot(collection(db, 'brands'), 
+      (snap) => set({ brands: snap.docs.map(d => ({ id: d.id, ...d.data() } as Brand)) }),
+      (err) => handleError(err, 'brands')
+    );
 
-    const unsubTechnologies = onSnapshot(collection(db, 'technologies'), (snap) => {
-      set({ technologies: snap.docs.map(d => ({ id: d.id, ...d.data() } as Technology)) });
-    });
+    const unsubQualities = onSnapshot(collection(db, 'qualityGrades'), 
+      (snap) => set({ qualities: snap.docs.map(d => ({ id: d.id, ...d.data() } as QualityGrade)) }),
+      (err) => handleError(err, 'qualityGrades')
+    );
+
+    const unsubTechnologies = onSnapshot(collection(db, 'technologies'), 
+      (snap) => set({ technologies: snap.docs.map(d => ({ id: d.id, ...d.data() } as Technology)) }),
+      (err) => handleError(err, 'technologies')
+    );
     
-    const unsubSuppliers = onSnapshot(query(collection(db, 'suppliers'), where('active', '==', true)), (snap) => {
-      set({ suppliers: snap.docs.map(d => ({ id: d.id, ...d.data() } as Supplier)) });
-    });
+    const unsubSuppliers = onSnapshot(query(collection(db, 'suppliers'), where('active', '==', true)), 
+      (snap) => set({ suppliers: snap.docs.map(d => ({ id: d.id, ...d.data() } as Supplier)) }),
+      (err) => handleError(err, 'suppliers')
+    );
 
     // Note: in a real app we'd return a cleanup function, but for a global store it stays alive.
   },

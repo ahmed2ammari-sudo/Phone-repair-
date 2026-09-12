@@ -3,14 +3,17 @@ import { useInventoryStore } from '../../store/inventoryStore';
 import { formatCurrency, cn } from '../../lib/utils';
 import { Search, AlertCircle } from 'lucide-react';
 import { useState } from 'react';
+import ProductModal from '../../components/inventory/ProductModal';
 
 export default function Products() {
   const { t } = useTranslation();
   const getEnrichedVariants = useInventoryStore(state => state.getEnrichedVariants);
   const loading = useInventoryStore(state => state.loading);
+  const error = useInventoryStore(state => state.error);
   const variants = getEnrichedVariants();
   
   const [searchTerm, setSearchTerm] = useState('');
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
   const filteredVariants = variants.filter(v => 
     v.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -21,10 +24,20 @@ export default function Products() {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h1 className="text-2xl font-bold text-slate-900">{t('nav.products')}</h1>
-        <button className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 transition-colors">
+        <button 
+          onClick={() => setIsModalOpen(true)}
+          className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 transition-colors"
+        >
           {t('products.add')}
         </button>
       </div>
+
+      {error && (
+        <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-md">
+          <p className="font-medium">Erreur de chargement des données</p>
+          <p className="text-sm mt-1">{error}</p>
+        </div>
+      )}
       
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="p-4 border-b border-slate-200 bg-slate-50 flex gap-4">
@@ -104,6 +117,11 @@ export default function Products() {
           </div>
         )}
       </div>
+
+      <ProductModal 
+        isOpen={isModalOpen} 
+        onClose={() => setIsModalOpen(false)} 
+      />
     </div>
   );
 }
