@@ -1,9 +1,11 @@
 import { collection, getDocs, query, where, orderBy } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { db, auth } from '../lib/firebase';
 import { useInventoryStore } from '../store/inventoryStore';
 
 export async function generateSalesReport() {
-  const salesSnap = await getDocs(query(collection(db, 'sales'), where('status', '==', 'CONFIRMED')));
+  const userId = auth.currentUser?.uid;
+  if (!userId) throw new Error('Not authenticated');
+  const salesSnap = await getDocs(query(collection(db, 'sales'), where('userId', '==', userId), where('status', '==', 'CONFIRMED')));
   let totalRevenue = 0;
   let totalCost = 0;
   let totalProfit = 0;
@@ -20,7 +22,9 @@ export async function generateSalesReport() {
 }
 
 export async function generateRepairsReport() {
-  const repairsSnap = await getDocs(collection(db, 'repairs'));
+  const userId = auth.currentUser?.uid;
+  if (!userId) throw new Error('Not authenticated');
+  const repairsSnap = await getDocs(query(collection(db, 'repairs'), where('userId', '==', userId)));
   let totalRevenue = 0;
   let totalPartsCost = 0;
   let totalProfit = 0;
@@ -44,7 +48,9 @@ export async function generateRepairsReport() {
 }
 
 export async function generateInventoryReport() {
-  const variantsSnap = await getDocs(query(collection(db, 'productVariants'), where('active', '==', true)));
+  const userId = auth.currentUser?.uid;
+  if (!userId) throw new Error('Not authenticated');
+  const variantsSnap = await getDocs(query(collection(db, 'productVariants'), where('userId', '==', userId), where('active', '==', true)));
   let totalStockValue = 0;
   let totalItems = 0;
   let outOfStockCount = 0;
@@ -70,7 +76,9 @@ export async function generateProfitReport() {
   const sales = await generateSalesReport();
   const repairs = await generateRepairsReport();
   
-  const purchasesSnap = await getDocs(query(collection(db, 'purchases'), where('status', '==', 'CONFIRMED')));
+  const userId = auth.currentUser?.uid;
+  if (!userId) throw new Error('Not authenticated');
+  const purchasesSnap = await getDocs(query(collection(db, 'purchases'), where('userId', '==', userId), where('status', '==', 'CONFIRMED')));
   let totalPurchases = 0;
   purchasesSnap.forEach(d => {
     totalPurchases += d.data().total || 0;

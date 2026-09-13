@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { collection, query, orderBy, getDocs, Timestamp } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { collection, query, orderBy, getDocs, where, Timestamp } from 'firebase/firestore';
+import { db, auth } from '../../lib/firebase';
 import { formatCurrency, cn } from '../../lib/utils';
 import { Smartphone } from 'lucide-react';
 
@@ -26,7 +26,9 @@ export default function Repairs() {
   useEffect(() => {
     async function loadRepairs() {
       try {
-        const q = query(collection(db, 'repairs'), orderBy('createdAt', 'desc'));
+        const userId = auth.currentUser?.uid;
+        if (!userId) return;
+        const q = query(collection(db, 'repairs'), where('userId', '==', userId), orderBy('createdAt', 'desc'));
         const snap = await getDocs(q);
         setRepairs(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Repair)));
       } catch (error) {

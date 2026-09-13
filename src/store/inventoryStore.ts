@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { db, auth } from '../lib/firebase';
 import { Product, ProductVariant, Category, Brand, QualityGrade, Technology, DeviceModel, Supplier } from '../types';
 
 interface InventoryState {
@@ -15,11 +15,14 @@ interface InventoryState {
   
   loading: boolean;
   initialized: boolean;
+  currentUserId: string | null;
   error: string | null;
   
-  initialize: () => void;
+  unsubscribers: Array<() => void>;
+  clear: () => void;
+  initialize: (uid?: string) => void;
   getVariantBySku: (sku: string) => ProductVariant | undefined;
-  getEnrichedVariants: () => ProductVariant[];
+  getEnrichedVariants: (includeArchived?: boolean) => ProductVariant[];
 }
 
 export const useInventoryStore = create<InventoryState>((set, get) => ({
@@ -33,76 +36,117 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
   suppliers: [],
   loading: true,
   initialized: false,
+  currentUserId: null,
   error: null,
-  initialize: () => {
-    if (get().initialized) return;
-    set({ loading: true, error: null });
+  unsubscribers: [],
+  
+  clear: () => {
+    get().unsubscribers.forEach(unsub => {
+      try { unsub(); } catch (err) { console.error('Error unsubscribing:', err); }
+    });
+    set({
+      products: [],
+      variants: [],
+      categories: [],
+      brands: [],
+      qualities: [],
+      technologies: [],
+      deviceModels: [],
+      suppliers: [],
+      loading: false,
+      initialized: false,
+      currentUserId: null,
+      error: null,
+      unsubscribers: []
+    });
+  },
+
+  initialize: (uid?: string) => {
+    const userId = uid || auth.currentUser?.uid;
+    if (!userId) {
+      get().clear();
+      set({ error: 'User not authenticated' });
+      return;
+    }
+
+    if (get().initialized && get().currentUserId === userId) {
+      return;
+    }
+
+    // Clean up previous listeners and reset data before initializing for this user
+    get().clear();
+    
+    set({ loading: true, error: null, currentUserId: userId });
     
     const handleError = (error: any, collectionName: string) => {
       console.error(`Firestore Error [${collectionName}]:`, error);
       set({ error: `Failed to load ${collectionName}: ${error.message}` });
     };
 
-    // Subscribe to multiple collections
-    const unsubProducts = onSnapshot(query(collection(db, 'products'), where('active', '==', true)), 
+    const unsubs: Array<() => void> = [];
+
+    unsubs.push(onSnapshot(query(collection(db, 'products'), where('userId', '==', userId)), 
       (snap) => set({ products: snap.docs.map(d => ({ id: d.id, ...d.data() } as Product)) }),
       (err) => handleError(err, 'products')
-    );
+    ));
     
-    const unsubVariants = onSnapshot(query(collection(db, 'productVariants'), where('active', '==', true)), 
+    unsubs.push(onSnapshot(query(collection(db, 'productVariants'), where('userId', '==', userId)), 
       (snap) => {
         set({ variants: snap.docs.map(d => ({ id: d.id, ...d.data() } as ProductVariant)) });
         set({ loading: false, initialized: true });
       },
       (err) => handleError(err, 'productVariants')
-    );
+    ));
     
-    const unsubCategories = onSnapshot(collection(db, 'categories'), 
+    unsubs.push(onSnapshot(query(collection(db, 'categories'), where('userId', '==', userId)), 
       (snap) => set({ categories: snap.docs.map(d => ({ id: d.id, ...d.data() } as Category)) }),
       (err) => handleError(err, 'categories')
-    );
+    ));
 
-    const unsubBrands = onSnapshot(collection(db, 'brands'), 
+    unsubs.push(onSnapshot(query(collection(db, 'brands'), where('userId', '==', userId)), 
       (snap) => set({ brands: snap.docs.map(d => ({ id: d.id, ...d.data() } as Brand)) }),
       (err) => handleError(err, 'brands')
-    );
+    ));
 
-    const unsubQualities = onSnapshot(collection(db, 'qualityGrades'), 
+    unsubs.push(onSnapshot(query(collection(db, 'qualityGrades'), where('userId', '==', userId)), 
       (snap) => set({ qualities: snap.docs.map(d => ({ id: d.id, ...d.data() } as QualityGrade)) }),
       (err) => handleError(err, 'qualityGrades')
-    );
+    ));
 
-    const unsubTechnologies = onSnapshot(collection(db, 'technologies'), 
+    unsubs.push(onSnapshot(query(collection(db, 'technologies'), where('userId', '==', userId)), 
       (snap) => set({ technologies: snap.docs.map(d => ({ id: d.id, ...d.data() } as Technology)) }),
       (err) => handleError(err, 'technologies')
-    );
+    ));
     
-    const unsubSuppliers = onSnapshot(query(collection(db, 'suppliers'), where('active', '==', true)), 
+    unsubs.push(onSnapshot(query(collection(db, 'suppliers'), where('userId', '==', userId), where('active', '==', true)), 
       (snap) => set({ suppliers: snap.docs.map(d => ({ id: d.id, ...d.data() } as Supplier)) }),
       (err) => handleError(err, 'suppliers')
-    );
+    ));
 
-    // Note: in a real app we'd return a cleanup function, but for a global store it stays alive.
+    set({ unsubscribers: unsubs });
   },
 
   getVariantBySku: (sku: string) => {
     const variants = get().variants;
-    return variants.find(v => v.sku.toLowerCase() === sku.toLowerCase());
+    return variants.find(v => v.active !== false && v.sku.toLowerCase() === sku.toLowerCase());
   },
 
-  getEnrichedVariants: () => {
+  getEnrichedVariants: (includeArchived: boolean = false) => {
     const { variants, products, qualities, technologies } = get();
-    return variants.map(v => {
-      const p = products.find(prod => prod.id === v.productId);
-      const q = qualities.find(qual => qual.id === v.qualityId);
-      const t = technologies.find(tech => tech.id === v.technologyId);
-      
-      return {
-        ...v,
-        productName: p?.name,
-        qualityName: q?.name,
-        technologyName: t?.name,
-      };
-    });
+    
+    return variants
+      .filter(v => includeArchived ? true : (v.active !== false))
+      .map(v => {
+        const p = products.find(prod => prod.id === v.productId);
+        const q = qualities.find(qual => qual.id === v.qualityId);
+        const t = technologies.find(tech => tech.id === v.technologyId);
+        
+        return {
+          ...v,
+          productName: p?.name,
+          qualityName: q?.name,
+          technologyName: t?.name,
+        };
+      });
   }
 }));

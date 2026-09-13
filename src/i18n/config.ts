@@ -38,6 +38,8 @@ const resources = {
       "products.stock": "Stock",
       "products.price": "Prix",
       "products.cost": "Coût",
+      "products.purchasePrice": "Prix d'achat",
+      "products.sellingPrice": "Prix de vente",
     }
   },
   en: {
@@ -76,6 +78,8 @@ const resources = {
       "products.stock": "Stock",
       "products.price": "Price",
       "products.cost": "Cost",
+      "products.purchasePrice": "Purchase Price",
+      "products.sellingPrice": "Selling Price",
     }
   }
 };

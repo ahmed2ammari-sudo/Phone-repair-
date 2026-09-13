@@ -1,5 +1,6 @@
 export interface Product {
   id: string;
+  userId?: string;
   name: string;
   type: 'SPARE_PART' | 'ACCESSORY';
   categoryId?: string;
@@ -13,11 +14,14 @@ export interface Product {
 
 export interface ProductVariant {
   id: string;
+  userId?: string;
   productId: string;
   sku: string;
   qualityId?: string;
   technologyId?: string;
+  purchasePrice?: number;
   salePrice: number;
+  sellingPrice?: number;
   averageCost: number;
   currentStock: number;
   minimumStock: number;

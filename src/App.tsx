@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
@@ -21,15 +21,8 @@ import RepairDetails from './pages/repairs/RepairDetails';
 import Reports from './pages/Reports';
 import Settings from './pages/Settings';
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
+function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user, loading } = useAuthStore();
-  const initInventory = useInventoryStore(state => state.initialize);
-  
-  useEffect(() => {
-    if (user) {
-      initInventory();
-    }
-  }, [user, initInventory]);
 
   if (loading) {
     return (
@@ -53,6 +46,11 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setUser(user);
       setLoading(false);
+      if (user) {
+        useInventoryStore.getState().initialize(user.uid);
+      } else {
+        useInventoryStore.getState().clear();
+      }
     });
     return () => unsubscribe();
   }, [setUser, setLoading]);

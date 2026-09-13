@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { doc, getDoc, updateDoc, serverTimestamp, collection, query, getDocs } from 'firebase/firestore';
@@ -104,7 +104,7 @@ export default function RepairDetails() {
     }
   };
 
-  const handleConsumePart = async (e: React.FormEvent) => {
+  const handleConsumePart = async (e: FormEvent) => {
     e.preventDefault();
     if (!id || !skuSearch.trim()) return;
     

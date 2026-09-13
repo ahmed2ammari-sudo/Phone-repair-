@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { collection, query, orderBy, getDocs, Timestamp } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { collection, query, orderBy, getDocs, where, Timestamp } from 'firebase/firestore';
+import { db, auth } from '../../lib/firebase';
 import { useInventoryStore } from '../../store/inventoryStore';
 import { formatCurrency, cn } from '../../lib/utils';
 import { ArrowDownRight, ArrowUpRight, RotateCcw } from 'lucide-react';
@@ -24,12 +24,14 @@ export default function StockMovements() {
   const [movements, setMovements] = useState<Movement[]>([]);
   const [loading, setLoading] = useState(true);
   
-  const variants = getEnrichedVariants();
+  const variants = getEnrichedVariants(true);
 
   useEffect(() => {
     async function loadMovements() {
       try {
-        const q = query(collection(db, 'stockMovements'), orderBy('createdAt', 'desc'));
+        const userId = auth.currentUser?.uid;
+        if (!userId) return;
+        const q = query(collection(db, 'stockMovements'), where('userId', '==', userId), orderBy('createdAt', 'desc'));
         const snap = await getDocs(q);
         setMovements(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Movement)));
       } catch (error) {
@@ -110,7 +112,14 @@ export default function StockMovements() {
                           {mov.createdAt?.toDate().toLocaleString('fr-DZ')}
                         </td>
                         <td className="px-6 py-4">
-                          <div className="font-medium text-slate-900">{variant?.productName || 'Inconnu'}</div>
+                          <div className="font-medium text-slate-900 flex items-center gap-1.5">
+                            {variant?.productName || 'Inconnu'}
+                            {variant && variant.active === false && (
+                              <span className="text-[10px] font-normal px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                                Archivé
+                              </span>
+                            )}
+                          </div>
                           <div className="text-slate-500 text-xs uppercase">{variant?.sku || mov.variantId}</div>
                         </td>
                         <td className="px-6 py-4">

@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { collection, doc, writeBatch, serverTimestamp } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { db, auth } from '../lib/firebase';
 import { useState } from 'react';
 
 export default function Settings() {
@@ -16,7 +16,11 @@ export default function Settings() {
 
       // Product
       const productRef = doc(collection(db, 'products'));
+      const userId = auth.currentUser?.uid;
+      if (!userId) throw new Error('Not authenticated');
+
       batch.set(productRef, {
+        userId,
         name: 'Samsung A52 Screen',
         type: 'SPARE_PART',
         active: true,
@@ -35,8 +39,11 @@ export default function Settings() {
       variants.forEach(v => {
         const variantRef = doc(collection(db, 'productVariants'));
         batch.set(variantRef, {
+          userId,
           productId: productRef.id,
           sku: v.sku,
+          purchasePrice: v.cost,
+          sellingPrice: v.price,
           salePrice: v.price,
           averageCost: v.cost,
           currentStock: 10,
@@ -60,26 +67,29 @@ export default function Settings() {
     setLoading(true);
     setMessage('');
     try {
+      const userId = auth.currentUser?.uid;
+      if (!userId) throw new Error('Not authenticated');
+
       const batch = writeBatch(db);
 
       const categories = ['Écrans', 'Batteries', 'Connecteurs', 'Caméras', 'Boutons', 'Nappes'];
       categories.forEach(name => {
-        batch.set(doc(collection(db, 'categories')), { name, active: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        batch.set(doc(collection(db, 'categories')), { name, userId, active: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
       });
 
       const brands = ['Apple', 'Samsung', 'Xiaomi', 'Huawei', 'Oppo', 'OnePlus'];
       brands.forEach(name => {
-        batch.set(doc(collection(db, 'brands')), { name, active: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        batch.set(doc(collection(db, 'brands')), { name, userId, active: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
       });
 
       const qualities = ['Original', 'Premium', 'OEM', 'Standard', 'Compatible'];
       qualities.forEach(name => {
-        batch.set(doc(collection(db, 'qualityGrades')), { name, active: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        batch.set(doc(collection(db, 'qualityGrades')), { name, userId, active: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
       });
 
       const technologies = ['OLED', 'AMOLED', 'Incell', 'TFT', 'LCD'];
       technologies.forEach(name => {
-        batch.set(doc(collection(db, 'technologies')), { name, active: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        batch.set(doc(collection(db, 'technologies')), { name, userId, active: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
       });
 
       await batch.commit();

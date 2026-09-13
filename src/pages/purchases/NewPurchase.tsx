@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useInventoryStore } from '../../store/inventoryStore';
@@ -6,7 +6,7 @@ import { confirmPurchase } from '../../services/purchaseService';
 import { formatCurrency } from '../../lib/utils';
 import { Search, Plus, Trash2 } from 'lucide-react';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { db, auth } from '../../lib/firebase';
 
 interface CartItem {
   variantId: string;
@@ -59,7 +59,7 @@ export default function NewPurchase() {
     setShowSuggestions(false);
   };
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = (e: FormEvent) => {
     e.preventDefault();
     if (!skuSearch.trim()) return;
 
@@ -70,6 +70,9 @@ export default function NewPurchase() {
     }
 
     const product = products.find(p => p.id === variant.productId);
+    const defaultUnitCost = (typeof variant.purchasePrice === 'number' && variant.purchasePrice > 0)
+      ? variant.purchasePrice
+      : (variant.averageCost || 0);
     
     const existingIndex = cart.findIndex(item => item.variantId === variant.id);
     if (existingIndex >= 0) {
@@ -83,7 +86,7 @@ export default function NewPurchase() {
         sku: variant.sku,
         name: product?.name || 'Produit inconnu',
         quantity: 1,
-        unitCost: variant.averageCost || 0,
+        unitCost: defaultUnitCost,
       }]);
       setError('');
     }
@@ -128,6 +131,7 @@ export default function NewPurchase() {
         finalSupplierId = existingSupplier.id;
       } else {
         const newSupplierRef = await addDoc(collection(db, 'suppliers'), {
+          userId: auth.currentUser?.uid,
           name: supplierInput.trim(),
           active: true,
           createdAt: serverTimestamp()
@@ -285,7 +289,7 @@ export default function NewPurchase() {
                         <input
                           type="number"
                           min="0"
-                          step="10"
+                          step="0.01"
                           value={item.unitCost}
                           onChange={(e) => updateCost(index, parseFloat(e.target.value) || 0)}
                           className="w-24 px-2 py-1 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 outline-none"

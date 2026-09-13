@@ -1,21 +1,26 @@
-import { useState } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { useInventoryStore } from '../../store/inventoryStore';
-import { createProduct } from '../../services/productService';
-import { Product } from '../../types';
+import { createProduct, updateProduct } from '../../services/productService';
+import { Product, ProductVariant } from '../../types';
+import { cn } from '../../lib/utils';
 
 interface ProductModalProps {
   isOpen: boolean;
   onClose: () => void;
+  variantToEdit?: ProductVariant | null;
 }
 
-export default function ProductModal({ isOpen, onClose }: ProductModalProps) {
+export default function ProductModal({ isOpen, onClose, variantToEdit }: ProductModalProps) {
   const { t } = useTranslation();
+  const products = useInventoryStore((state) => state.products);
   const categories = useInventoryStore((state) => state.categories);
   const brands = useInventoryStore((state) => state.brands);
   const qualities = useInventoryStore((state) => state.qualities);
   const technologies = useInventoryStore((state) => state.technologies);
+
+  const isEditing = !!variantToEdit;
 
   const [name, setName] = useState('');
   const [type, setType] = useState<Product['type']>('SPARE_PART');
@@ -27,15 +32,58 @@ export default function ProductModal({ isOpen, onClose }: ProductModalProps) {
   const [sku, setSku] = useState('');
   const [qualityId, setQualityId] = useState('');
   const [technologyId, setTechnologyId] = useState('');
-  const [salePrice, setSalePrice] = useState<number | ''>('');
+  const [purchasePrice, setPurchasePrice] = useState<number | ''>('');
+  const [sellingPrice, setSellingPrice] = useState<number | ''>('');
   const [minimumStock, setMinimumStock] = useState<number | ''>(5);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (!isOpen) return;
+
+    if (variantToEdit) {
+      const prod = products.find((p) => p.id === variantToEdit.productId);
+      setName(prod?.name || '');
+      setType(prod?.type || 'SPARE_PART');
+      setCategoryId(prod?.categoryId || '');
+      setBrandId(prod?.brandId || '');
+      setDescription(prod?.description || '');
+
+      setSku(variantToEdit.sku || '');
+      setQualityId(variantToEdit.qualityId || '');
+      setTechnologyId(variantToEdit.technologyId || '');
+      setPurchasePrice(
+        variantToEdit.purchasePrice !== undefined && variantToEdit.purchasePrice !== null
+          ? variantToEdit.purchasePrice
+          : ''
+      );
+      setSellingPrice(
+        variantToEdit.sellingPrice !== undefined && variantToEdit.sellingPrice !== null
+          ? variantToEdit.sellingPrice
+          : (variantToEdit.salePrice !== undefined && variantToEdit.salePrice !== null ? variantToEdit.salePrice : '')
+      );
+      setMinimumStock(variantToEdit.minimumStock !== undefined ? variantToEdit.minimumStock : 5);
+      setError('');
+    } else {
+      setName('');
+      setType('SPARE_PART');
+      setCategoryId('');
+      setBrandId('');
+      setDescription('');
+      setSku('');
+      setQualityId('');
+      setTechnologyId('');
+      setPurchasePrice('');
+      setSellingPrice('');
+      setMinimumStock(5);
+      setError('');
+    }
+  }, [isOpen, variantToEdit, products]);
+
   if (!isOpen) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
@@ -46,46 +94,80 @@ export default function ProductModal({ isOpen, onClose }: ProductModalProps) {
       return;
     }
 
+    const purchasePriceNum = purchasePrice === '' ? 0 : Number(purchasePrice);
+    const sellingPriceNum = sellingPrice === '' ? 0 : Number(sellingPrice);
+
+    if (isNaN(purchasePriceNum) || purchasePriceNum < 0) {
+      setError("Le prix d'achat ne peut pas être négatif.");
+      setLoading(false);
+      return;
+    }
+
+    if (isNaN(sellingPriceNum) || sellingPriceNum < 0) {
+      setError("Le prix de vente ne peut pas être négatif.");
+      setLoading(false);
+      return;
+    }
+
+    const minimumStockNum = minimumStock === '' ? 0 : Number(minimumStock);
+    if (isNaN(minimumStockNum) || minimumStockNum < 0) {
+      setError("Le stock minimum ne peut pas être négatif.");
+      setLoading(false);
+      return;
+    }
+
     try {
-      await createProduct(
-        {
-          name: name.trim(),
-          type,
-          categoryId: categoryId || undefined,
-          brandId: brandId || undefined,
-          description: description.trim(),
-          imageUrl: '',
-        },
-        {
-          sku: sku.trim().toUpperCase(),
-          qualityId: qualityId || undefined,
-          technologyId: technologyId || undefined,
-          salePrice: Number(salePrice) || 0,
-          averageCost: 0,
-          currentStock: 0,
-          minimumStock: Number(minimumStock) || 0,
-        }
-      );
-      
+      if (isEditing && variantToEdit) {
+        await updateProduct(
+          variantToEdit.productId,
+          variantToEdit.id,
+          {
+            name: name.trim(),
+            type,
+            categoryId: categoryId || undefined,
+            brandId: brandId || undefined,
+            description: description.trim(),
+          },
+          {
+            qualityId: qualityId || undefined,
+            technologyId: technologyId || undefined,
+            purchasePrice: purchasePriceNum,
+            sellingPrice: sellingPriceNum,
+            minimumStock: minimumStockNum,
+          }
+        );
+      } else {
+        await createProduct(
+          {
+            name: name.trim(),
+            type,
+            categoryId: categoryId || undefined,
+            brandId: brandId || undefined,
+            description: description.trim(),
+            imageUrl: '',
+          },
+          {
+            sku: sku.trim().toUpperCase(),
+            qualityId: qualityId || undefined,
+            technologyId: technologyId || undefined,
+            purchasePrice: purchasePriceNum,
+            sellingPrice: sellingPriceNum,
+            salePrice: sellingPriceNum,
+            averageCost: 0,
+            currentStock: 0,
+            minimumStock: minimumStockNum,
+          }
+        );
+      }
+
       onClose();
-      // Reset form
-      setName('');
-      setType('SPARE_PART');
-      setCategoryId('');
-      setBrandId('');
-      setDescription('');
-      setSku('');
-      setQualityId('');
-      setTechnologyId('');
-      setSalePrice('');
-      setMinimumStock(5);
     } catch (err: any) {
-      console.error('Failed to create product:', err);
+      console.error('Failed to save product:', err);
       try {
         const parsed = JSON.parse(err.message);
-        setError(parsed.error || 'Failed to create product');
+        setError(parsed.error || 'Failed to save product');
       } catch {
-        setError(err.message || 'Failed to create product');
+        setError(err.message || 'Failed to save product');
       }
     } finally {
       setLoading(false);
@@ -97,7 +179,7 @@ export default function ProductModal({ isOpen, onClose }: ProductModalProps) {
       <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl overflow-hidden max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between p-4 border-b border-slate-200 shrink-0">
           <h2 className="text-lg font-bold text-slate-900">
-            {t('products.add', 'Ajouter un Produit')}
+            {isEditing ? 'Modifier le Produit / Variante' : t('products.add', 'Ajouter un Produit')}
           </h2>
           <button
             onClick={onClose}
@@ -197,7 +279,7 @@ export default function ProductModal({ isOpen, onClose }: ProductModalProps) {
           </div>
 
           <div className="space-y-4">
-            <h3 className="font-semibold text-slate-800 border-b pb-2">Variante Principale</h3>
+            <h3 className="font-semibold text-slate-800 border-b pb-2">Variante & Prix</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -206,27 +288,65 @@ export default function ProductModal({ isOpen, onClose }: ProductModalProps) {
                 <input
                   type="text"
                   required
+                  disabled={isEditing}
                   value={sku}
                   onChange={(e) => setSku(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 uppercase"
+                  className={cn(
+                    "w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 uppercase",
+                    isEditing && "bg-slate-100 text-slate-500 cursor-not-allowed"
+                  )}
                   placeholder="Ex: IPH-12-OLED"
                 />
+                {isEditing && (
+                  <p className="text-xs text-slate-500 mt-1">Le SKU est verrouillé pour préserver l'historique.</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Stock Minimum
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  value={minimumStock}
+                  onChange={(e) => setMinimumStock(e.target.value ? Number(e.target.value) : '')}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Prix d'achat
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={purchasePrice}
+                  onChange={(e) => setPurchasePrice(e.target.value === '' ? '' : Number(e.target.value))}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="0.00"
+                />
+                <p className="text-xs text-slate-500 mt-1">Prix d'achat catalogue (utilisé par défaut lors des achats).</p>
               </div>
               
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Prix de Vente *
+                  Prix de vente *
                 </label>
                 <input
                   type="number"
                   required
                   min="0"
                   step="0.01"
-                  value={salePrice}
-                  onChange={(e) => setSalePrice(e.target.value ? Number(e.target.value) : '')}
+                  value={sellingPrice}
+                  onChange={(e) => setSellingPrice(e.target.value === '' ? '' : Number(e.target.value))}
                   className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   placeholder="0.00"
                 />
+                <p className="text-xs text-slate-500 mt-1">Prix de vente normal du produit.</p>
               </div>
 
               <div>
@@ -264,20 +384,6 @@ export default function ProductModal({ isOpen, onClose }: ProductModalProps) {
                   ))}
                 </select>
               </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Stock Minimum
-                </label>
-                <input
-                  type="number"
-                  required
-                  min="0"
-                  value={minimumStock}
-                  onChange={(e) => setMinimumStock(e.target.value ? Number(e.target.value) : '')}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
             </div>
           </div>
 
@@ -295,7 +401,7 @@ export default function ProductModal({ isOpen, onClose }: ProductModalProps) {
               disabled={loading || !name.trim() || !sku.trim()}
               className="px-4 py-2 text-white bg-indigo-600 rounded-md hover:bg-indigo-700 transition-colors disabled:opacity-50"
             >
-              {loading ? 'Création...' : 'Créer le produit'}
+              {isEditing ? (loading ? 'Enregistrement...' : 'Enregistrer') : (loading ? 'Création...' : 'Créer le produit')}
             </button>
           </div>
         </form>

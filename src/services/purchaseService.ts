@@ -22,7 +22,7 @@ export async function cancelPurchase(purchaseId: string, reason: string = 'Annul
 
   // 1. Fetch items outside transaction
   const itemsSnap = await getDocs(collection(db, `purchases/${purchaseId}/items`));
-  const items = itemsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+  const items = itemsSnap.docs.map(d => ({ id: d.id, ...d.data() } as PurchaseItemData & { id: string }));
 
   await runTransaction(db, async (transaction) => {
     // 2. Read Purchase

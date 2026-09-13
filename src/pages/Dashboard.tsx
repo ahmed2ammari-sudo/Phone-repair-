@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { collection, query, getDocs } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { collection, query, getDocs, where } from 'firebase/firestore';
+import { db, auth } from '../lib/firebase';
 import { useInventoryStore } from '../store/inventoryStore';
 import { formatCurrency, cn } from '../lib/utils';
 import { 
@@ -38,10 +38,16 @@ export default function Dashboard() {
 
   useEffect(() => {
     async function loadStats() {
+      const uid = auth.currentUser?.uid;
+      if (!uid) {
+        setLoading(false);
+        return;
+      }
+
       try {
         const [repairsSnap, salesSnap] = await Promise.all([
-          getDocs(query(collection(db, 'repairs'))),
-          getDocs(query(collection(db, 'sales')))
+          getDocs(query(collection(db, 'repairs'), where('userId', '==', uid))),
+          getDocs(query(collection(db, 'sales'), where('userId', '==', uid)))
         ]);
 
         setRepairs(repairsSnap.docs.map(d => ({ id: d.id, ...d.data() } as RepairStat)));

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { collection, query, orderBy, getDocs, Timestamp } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { collection, query, orderBy, getDocs, where, Timestamp } from 'firebase/firestore';
+import { db, auth } from '../../lib/firebase';
 import { formatCurrency, cn } from '../../lib/utils';
 import { useInventoryStore } from '../../store/inventoryStore';
 
@@ -29,7 +29,9 @@ export default function Purchases() {
   useEffect(() => {
     async function loadPurchases() {
       try {
-        const q = query(collection(db, 'purchases'), orderBy('createdAt', 'desc'));
+        const userId = auth.currentUser?.uid;
+        if (!userId) return;
+        const q = query(collection(db, 'purchases'), where('userId', '==', userId), orderBy('createdAt', 'desc'));
         const snap = await getDocs(q);
         setPurchases(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Purchase)));
       } catch (error) {

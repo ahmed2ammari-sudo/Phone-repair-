@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useInventoryStore } from '../../store/inventoryStore';
@@ -55,7 +55,7 @@ export default function NewSale() {
     setShowSuggestions(false);
   };
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = (e: FormEvent) => {
     e.preventDefault();
     if (!skuSearch.trim()) return;
 
@@ -84,18 +84,26 @@ export default function NewSale() {
         setError(`Stock insuffisant. Maximum: ${variant.currentStock}`);
       }
     } else {
+      const defaultUnitPrice = Number(variant.sellingPrice ?? variant.salePrice) || 0;
       setCart([...cart, {
         variantId: variant.id,
         sku: variant.sku,
         name: product?.name || 'Produit inconnu',
         quantity: 1,
-        unitPrice: variant.salePrice || 0,
+        unitPrice: defaultUnitPrice,
         maxStock: variant.currentStock
       }]);
       setError('');
     }
     
     setSkuSearch('');
+  };
+
+  const updateUnitPrice = (index: number, newPrice: number) => {
+    if (newPrice < 0) return;
+    const newCart = [...cart];
+    newCart[index].unitPrice = newPrice;
+    setCart(newCart);
   };
 
   const updateQuantity = (index: number, newQty: number) => {
@@ -231,7 +239,16 @@ export default function NewSale() {
                         <div className="font-medium text-slate-900">{item.name}</div>
                         <div className="text-slate-500 text-xs">{item.sku}</div>
                       </td>
-                      <td className="px-6 py-4">{formatCurrency(item.unitPrice)}</td>
+                      <td className="px-6 py-4">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={item.unitPrice}
+                          onChange={(e) => updateUnitPrice(index, parseFloat(e.target.value) || 0)}
+                          className="w-24 px-2 py-1 border border-slate-300 rounded focus:ring-2 focus:ring-indigo-500 outline-none"
+                        />
+                      </td>
                       <td className="px-6 py-4">
                         <input
                           type="number"

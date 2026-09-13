@@ -19,7 +19,7 @@ export async function cancelSale(saleId: string, reason: string = 'Annulation de
 
   // 1. Fetch items outside transaction
   const itemsSnap = await getDocs(collection(db, `sales/${saleId}/items`));
-  const items = itemsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+  const items = itemsSnap.docs.map(d => ({ id: d.id, ...d.data() } as SaleItemData & { id: string; unitCost: number }));
 
   await runTransaction(db, async (transaction) => {
     // 2. Read Sale
