@@ -59,6 +59,9 @@ export async function cancelPurchase(purchaseId: string, reason: string = 'Annul
       const reversedValue = item.quantity * item.unitCost;
       const newAverageCost = restoredStock > 0 ? (totalCurrentValue - reversedValue) / restoredStock : 0;
 
+      // Create Reversal Movement
+      const movementRef = doc(collection(db, 'stockMovements'));
+      
       transaction.update(variantDoc.ref, {
         currentStock: restoredStock,
         averageCost: newAverageCost >= 0 ? newAverageCost : 0,
@@ -66,8 +69,6 @@ export async function cancelPurchase(purchaseId: string, reason: string = 'Annul
         lastMovementId: movementRef.id
       });
 
-      // Create Reversal Movement
-      const movementRef = doc(collection(db, 'stockMovements'));
       transaction.set(movementRef, {
         variantId: item.variantId,
         movementType: 'REVERSAL',
@@ -155,6 +156,9 @@ export async function confirmPurchase(purchaseData: PurchaseData, items: Purchas
       const newStock = currentStock + item.quantity;
       const newAverageCost = newStock > 0 ? (totalCurrentValue + newPurchaseValue) / newStock : 0;
 
+      // Create Stock Movement
+      const movementRef = doc(collection(db, 'stockMovements'));
+
       // Update Variant
       transaction.update(variantDoc.ref, {
         currentStock: newStock,
@@ -163,8 +167,6 @@ export async function confirmPurchase(purchaseData: PurchaseData, items: Purchas
         lastMovementId: movementRef.id
       });
 
-      // Create Stock Movement
-      const movementRef = doc(collection(db, 'stockMovements'));
       transaction.set(movementRef, {
         variantId: item.variantId,
         movementType: 'PURCHASE',

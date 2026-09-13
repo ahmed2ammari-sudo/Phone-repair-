@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useInventoryStore } from '../../store/inventoryStore';
 import { confirmPurchase } from '../../services/purchaseService';
 import { formatCurrency } from '../../lib/utils';
 import { Search, Plus, Trash2 } from 'lucide-react';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { db } from '../../lib/firebase';
 
 interface CartItem {
   variantId: string;
@@ -18,15 +20,44 @@ export default function NewPurchase() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const getVariantBySku = useInventoryStore(state => state.getVariantBySku);
+  const getEnrichedVariants = useInventoryStore(state => state.getEnrichedVariants);
   const products = useInventoryStore(state => state.products);
   const suppliers = useInventoryStore(state => state.suppliers);
   
-  const [supplierId, setSupplierId] = useState('');
+  const [supplierInput, setSupplierInput] = useState('');
   const [referenceNumber, setReferenceNumber] = useState('');
   const [skuSearch, setSkuSearch] = useState('');
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  
+  const suggestionsRef = useRef<HTMLDivElement>(null);
+  
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (suggestionsRef.current && !suggestionsRef.current.contains(event.target as Node)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const allVariants = getEnrichedVariants();
+  const searchLower = skuSearch.trim().toLowerCase();
+  
+  const filteredSuggestions = searchLower 
+    ? allVariants.filter(v => 
+        v.sku.toLowerCase().includes(searchLower) ||
+        (v.productName && v.productName.toLowerCase().includes(searchLower))
+      ).slice(0, 10)
+    : [];
+
+  const handleSelectSuggestion = (sku: string) => {
+    setSkuSearch(sku);
+    setShowSuggestions(false);
+  };
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,8 +111,8 @@ export default function NewPurchase() {
 
   const handleSubmit = async () => {
     if (cart.length === 0) return;
-    if (!supplierId) {
-      setError('Veuillez sélectionner un fournisseur');
+    if (!supplierInput.trim()) {
+      setError('Veuillez spécifier un fournisseur');
       return;
     }
     
@@ -89,8 +120,23 @@ export default function NewPurchase() {
     setError('');
     
     try {
+      let finalSupplierId = '';
+      const normalizedInput = supplierInput.trim().toLowerCase();
+      const existingSupplier = suppliers.find(s => s.name.toLowerCase() === normalizedInput);
+      
+      if (existingSupplier) {
+        finalSupplierId = existingSupplier.id;
+      } else {
+        const newSupplierRef = await addDoc(collection(db, 'suppliers'), {
+          name: supplierInput.trim(),
+          active: true,
+          createdAt: serverTimestamp()
+        });
+        finalSupplierId = newSupplierRef.id;
+      }
+
       await confirmPurchase({
-        supplierId,
+        supplierId: finalSupplierId,
         referenceNumber,
         subtotal: total,
         total,
@@ -124,17 +170,20 @@ export default function NewPurchase() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Fournisseur</label>
-                <select
-                  value={supplierId}
-                  onChange={(e) => setSupplierId(e.target.value)}
+                <input
+                  type="text"
+                  list="suppliers-list"
+                  value={supplierInput}
+                  onChange={(e) => setSupplierInput(e.target.value)}
+                  placeholder="Sélectionner ou taper un nouveau..."
                   className="w-full px-3 py-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-indigo-500 outline-none bg-white"
-                >
-                  <option value="">Sélectionner un fournisseur</option>
+                  autoComplete="off"
+                />
+                <datalist id="suppliers-list">
                   {suppliers.map(s => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
+                    <option key={s.id} value={s.name} />
                   ))}
-                  <option value="test-supplier">Fournisseur Test (Généré)</option>
-                </select>
+                </datalist>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">N° de Référence / Facture</label>
@@ -151,15 +200,45 @@ export default function NewPurchase() {
 
           <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
             <form onSubmit={handleSearch} className="flex gap-2">
-              <div className="relative flex-1">
+              <div className="relative flex-1" ref={suggestionsRef}>
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
                 <input
                   type="text"
                   placeholder="Scanner ou taper le SKU..."
                   value={skuSearch}
-                  onChange={(e) => setSkuSearch(e.target.value)}
+                  onChange={(e) => {
+                    setSkuSearch(e.target.value);
+                    setShowSuggestions(true);
+                  }}
+                  onFocus={() => setShowSuggestions(true)}
                   className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-indigo-500 focus:outline-none uppercase"
+                  autoComplete="off"
                 />
+                
+                {showSuggestions && skuSearch.trim() !== '' && (
+                  <div className="absolute z-10 w-full mt-1 bg-white border border-slate-200 rounded-md shadow-lg max-h-60 overflow-y-auto">
+                    {filteredSuggestions.length > 0 ? (
+                      filteredSuggestions.map((variant) => (
+                        <div
+                          key={variant.id}
+                          className="px-4 py-2 hover:bg-slate-50 cursor-pointer border-b border-slate-50 last:border-0"
+                          onClick={() => handleSelectSuggestion(variant.sku)}
+                        >
+                          <div className="font-medium text-slate-900">{variant.sku}</div>
+                          <div className="text-xs text-slate-500 truncate">
+                            {variant.productName} 
+                            {variant.qualityName ? ` - ${variant.qualityName}` : ''}
+                            {variant.technologyName ? ` - ${variant.technologyName}` : ''}
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="px-4 py-3 text-sm text-slate-500 text-center">
+                        Aucun produit trouvé pour "{skuSearch}"
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               <button type="submit" className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 flex items-center">
                 <Plus className="w-5 h-5 mr-1" /> Ajouter

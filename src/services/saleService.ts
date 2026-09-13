@@ -107,6 +107,9 @@ export async function confirmSale(saleData: SaleData, items: SaleItemData[]) {
     const variantRefs = items.map(item => doc(db, 'productVariants', item.variantId));
     const variantDocs = await Promise.all(variantRefs.map(ref => transaction.get(ref)));
 
+    let totalCost = 0;
+    let totalProfit = 0;
+
     const itemsWithCostAndProfit = items.map((item, index) => {
       const variantDoc = variantDocs[index];
       if (!variantDoc.exists()) {
