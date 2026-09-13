@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { Product, ProductVariant, Category, Brand, QualityGrade, Technology, DeviceModel, Supplier } from '../types';
+import { ensureDefaultReferencesIfEmpty } from '../services/referenceService';
 
 interface InventoryState {
   products: Product[];
@@ -124,6 +125,11 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
     ));
 
     set({ unsubscribers: unsubs });
+
+    // Safely auto-seed standard references if the user's reference collections are empty
+    ensureDefaultReferencesIfEmpty(userId).catch((err) => {
+      console.warn('Could not auto-seed default references:', err);
+    });
   },
 
   getVariantBySku: (sku: string) => {

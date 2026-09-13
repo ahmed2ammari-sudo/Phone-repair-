@@ -37,26 +37,38 @@ export interface ProductVariant {
 
 export interface Category {
   id: string;
+  userId?: string;
   name: string;
   active: boolean;
+  createdAt?: any;
+  updatedAt?: any;
 }
 
 export interface Brand {
   id: string;
+  userId?: string;
   name: string;
   active: boolean;
+  createdAt?: any;
+  updatedAt?: any;
 }
 
 export interface QualityGrade {
   id: string;
+  userId?: string;
   name: string;
   active: boolean;
+  createdAt?: any;
+  updatedAt?: any;
 }
 
 export interface Technology {
   id: string;
+  userId?: string;
   name: string;
   active: boolean;
+  createdAt?: any;
+  updatedAt?: any;
 }
 
 export interface DeviceModel {

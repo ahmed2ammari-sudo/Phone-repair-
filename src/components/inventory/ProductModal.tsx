@@ -1,10 +1,16 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X } from 'lucide-react';
+import { X, Plus, Sparkles } from 'lucide-react';
 import { useInventoryStore } from '../../store/inventoryStore';
 import { createProduct, updateProduct } from '../../services/productService';
 import { Product, ProductVariant } from '../../types';
 import { cn } from '../../lib/utils';
+import QuickAddReferenceModal from './QuickAddReferenceModal';
+import {
+  ReferenceType,
+  ensureDefaultReferencesIfEmpty,
+} from '../../services/referenceService';
+import { auth } from '../../lib/firebase';
 
 interface ProductModalProps {
   isOpen: boolean;
@@ -38,6 +44,58 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  // Quick-add modal state for reference data
+  const [quickAddModal, setQuickAddModal] = useState<{
+    isOpen: boolean;
+    type: ReferenceType;
+  }>({
+    isOpen: false,
+    type: 'category',
+  });
+  const [seedingDefaults, setSeedingDefaults] = useState(false);
+
+  const handleOpenAddOption = (refType: ReferenceType) => {
+    setQuickAddModal({ isOpen: true, type: refType });
+  };
+
+  const handleOptionCreated = (newId: string) => {
+    if (quickAddModal.type === 'category') {
+      setCategoryId(newId);
+    } else if (quickAddModal.type === 'brand') {
+      setBrandId(newId);
+    } else if (quickAddModal.type === 'quality') {
+      setQualityId(newId);
+    } else if (quickAddModal.type === 'technology') {
+      setTechnologyId(newId);
+    }
+  };
+
+  const handleLoadDefaults = async () => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    setSeedingDefaults(true);
+    try {
+      await ensureDefaultReferencesIfEmpty(uid);
+    } catch (err) {
+      console.error('Failed to load default references:', err);
+    } finally {
+      setSeedingDefaults(false);
+    }
+  };
+
+  const getExistingNamesForType = (refType: ReferenceType): string[] => {
+    switch (refType) {
+      case 'category':
+        return categories.map((c) => c.name);
+      case 'brand':
+        return brands.map((b) => b.name);
+      case 'quality':
+        return qualities.map((q) => q.name);
+      case 'technology':
+        return technologies.map((t) => t.name);
+    }
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -197,7 +255,27 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
           )}
 
           <div className="space-y-4">
-            <h3 className="font-semibold text-slate-800 border-b pb-2">Informations Générales</h3>
+            <div className="flex items-center justify-between border-b pb-2">
+              <h3 className="font-semibold text-slate-800">Informations Générales</h3>
+            </div>
+
+            {categories.length === 0 && brands.length === 0 && (
+              <div className="p-3 bg-indigo-50/90 border border-indigo-200 rounded-lg text-xs text-indigo-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                <span>
+                  Vos listes de références (catégories, marques, etc.) sont actuellement vides pour votre compte. Vous pouvez les créer ci-dessous ou initialiser les listes standards.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLoadDefaults}
+                  disabled={seedingDefaults}
+                  className="px-3 py-1 bg-indigo-600 text-white rounded font-medium hover:bg-indigo-700 transition-colors disabled:opacity-50 shrink-0 flex items-center gap-1"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {seedingDefaults ? 'Chargement...' : 'Charger les standards'}
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -229,12 +307,28 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Catégorie
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-sm font-medium text-slate-700">
+                    Catégorie
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAddOption('category')}
+                    className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors flex items-center gap-0.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    + Ajouter une catégorie
+                  </button>
+                </div>
                 <select
                   value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value === '__add_category__') {
+                      handleOpenAddOption('category');
+                    } else {
+                      setCategoryId(e.target.value);
+                    }
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
                 >
                   <option value="">Sélectionner une catégorie</option>
@@ -243,16 +337,38 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
                       {c.name}
                     </option>
                   ))}
+                  {categoryId && !categories.some((c) => c.id === categoryId) && (
+                    <option value={categoryId}>Catégorie sélectionnée</option>
+                  )}
+                  <option value="__add_category__" className="text-indigo-600 font-semibold bg-indigo-50">
+                    + Ajouter une catégorie...
+                  </option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Marque
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-sm font-medium text-slate-700">
+                    Marque
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAddOption('brand')}
+                    className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors flex items-center gap-0.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    + Ajouter une marque
+                  </button>
+                </div>
                 <select
                   value={brandId}
-                  onChange={(e) => setBrandId(e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value === '__add_brand__') {
+                      handleOpenAddOption('brand');
+                    } else {
+                      setBrandId(e.target.value);
+                    }
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
                 >
                   <option value="">Sélectionner une marque</option>
@@ -261,6 +377,12 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
                       {b.name}
                     </option>
                   ))}
+                  {brandId && !brands.some((b) => b.id === brandId) && (
+                    <option value={brandId}>Marque sélectionnée</option>
+                  )}
+                  <option value="__add_brand__" className="text-indigo-600 font-semibold bg-indigo-50">
+                    + Ajouter une marque...
+                  </option>
                 </select>
               </div>
             </div>
@@ -350,12 +472,28 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Qualité
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-sm font-medium text-slate-700">
+                    Qualité
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAddOption('quality')}
+                    className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors flex items-center gap-0.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    + Ajouter une qualité
+                  </button>
+                </div>
                 <select
                   value={qualityId}
-                  onChange={(e) => setQualityId(e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value === '__add_quality__') {
+                      handleOpenAddOption('quality');
+                    } else {
+                      setQualityId(e.target.value);
+                    }
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
                 >
                   <option value="">Sélectionner une qualité</option>
@@ -364,16 +502,38 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
                       {q.name}
                     </option>
                   ))}
+                  {qualityId && !qualities.some((q) => q.id === qualityId) && (
+                    <option value={qualityId}>Qualité sélectionnée</option>
+                  )}
+                  <option value="__add_quality__" className="text-indigo-600 font-semibold bg-indigo-50">
+                    + Ajouter une qualité...
+                  </option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Technologie
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-sm font-medium text-slate-700">
+                    Technologie
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAddOption('technology')}
+                    className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors flex items-center gap-0.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    + Ajouter une technologie
+                  </button>
+                </div>
                 <select
                   value={technologyId}
-                  onChange={(e) => setTechnologyId(e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value === '__add_technology__') {
+                      handleOpenAddOption('technology');
+                    } else {
+                      setTechnologyId(e.target.value);
+                    }
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
                 >
                   <option value="">Sélectionner une technologie</option>
@@ -382,6 +542,12 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
                       {t.name}
                     </option>
                   ))}
+                  {technologyId && !technologies.some((t) => t.id === technologyId) && (
+                    <option value={technologyId}>Technologie sélectionnée</option>
+                  )}
+                  <option value="__add_technology__" className="text-indigo-600 font-semibold bg-indigo-50">
+                    + Ajouter une technologie...
+                  </option>
                 </select>
               </div>
             </div>
@@ -405,6 +571,14 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
             </button>
           </div>
         </form>
+
+        <QuickAddReferenceModal
+          isOpen={quickAddModal.isOpen}
+          onClose={() => setQuickAddModal((prev) => ({ ...prev, isOpen: false }))}
+          type={quickAddModal.type}
+          existingNames={getExistingNamesForType(quickAddModal.type)}
+          onSuccess={handleOptionCreated}
+        />
       </div>
     </div>
   );
