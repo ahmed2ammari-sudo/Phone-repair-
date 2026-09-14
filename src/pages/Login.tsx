@@ -97,8 +97,7 @@ export default function Login() {
 
     setLoading(true);
     try {
-      await sendPasswordResetEmail,
-  sendEmailVerification(auth, email);
+      await sendPasswordResetEmail(auth, email);
       setSuccess("Un e-mail de réinitialisation a été envoyé à votre adresse.");
     } catch (err: any) {
       setError(err.message || "Erreur lors de l'envoi de l'e-mail");
