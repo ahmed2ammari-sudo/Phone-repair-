@@ -4,7 +4,7 @@ import { initReactI18next } from 'react-i18next';
 const resources = {
   fr: {
     translation: {
-      "app.title": "PHONE GMAO",
+      "app.title": "DEVICIO",
       "nav.dashboard": "Tableau de Bord",
       "nav.repairs": "Réparations",
       "nav.inventory": "Inventaire",
@@ -44,7 +44,7 @@ const resources = {
   },
   en: {
     translation: {
-      "app.title": "PHONE CMMS",
+      "app.title": "DEVICIO",
       "nav.dashboard": "Dashboard",
       "nav.repairs": "Repairs",
       "nav.inventory": "Inventory",

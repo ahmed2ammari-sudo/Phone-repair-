@@ -8,7 +8,6 @@ import {
   FileText, 
   Settings,
   LogOut,
-  Smartphone,
   Activity
 } from 'lucide-react';
 import { auth } from '../../lib/firebase';
@@ -35,8 +34,7 @@ export default function Sidebar() {
   return (
     <div className="w-64 bg-white border-r border-slate-200 flex flex-col h-full shadow-sm">
       <div className="h-16 flex items-center px-6 border-b border-slate-100">
-        <Smartphone className="w-6 h-6 text-indigo-600 mr-2" />
-        <span className="font-bold text-lg text-slate-800">{t('app.title')}</span>
+        <img src="/logo.png" alt="DEVICIO Logo" className="h-12 w-auto object-contain" />
       </div>
       
       <div className="flex-1 overflow-y-auto py-4">
