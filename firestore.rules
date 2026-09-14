@@ -23,6 +23,10 @@ service cloud.firestore {
       return rsc.data.userId == request.auth.uid;
     }
 
+    match /users/{uid} {
+      allow read, write: if isSignedIn() && request.auth.uid == uid;
+    }
+
     match /categories/{id} { 
       allow read: if isSignedIn() && isOwner(resource);
       allow create: if isSignedIn() && isCreatingOwner();

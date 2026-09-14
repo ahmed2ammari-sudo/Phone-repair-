@@ -1,14 +1,17 @@
 import { useEffect, type ReactNode } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 import { useAuthStore } from './store/authStore';
 import { useInventoryStore } from './store/inventoryStore';
+import { getUserProfile, createUserProfile } from './services/userService';
 import './i18n/config';
 
 import AppLayout from './components/layout/AppLayout';
 import Dashboard from './pages/Dashboard';
 import Login from './pages/Login';
+import Onboarding from './pages/Onboarding';
+import VerifyEmail from './pages/VerifyEmail';
 import Products from './pages/inventory/Products';
 import StockMovements from './pages/inventory/StockMovements';
 import Sales from './pages/sales/Sales';
@@ -22,7 +25,8 @@ import Reports from './pages/Reports';
 import Settings from './pages/Settings';
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { user, loading } = useAuthStore();
+  const { user, profile, loading } = useAuthStore();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -31,34 +35,78 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  
+
   if (!user) {
     return <Navigate to="/login" replace />;
   }
   
+  if (!user.emailVerified) {
+    return <Navigate to="/verify-email" replace />;
+  }
+
+  if (profile && !profile.onboardingCompleted) {
+    return <Navigate to="/onboarding" replace />;
+  }
+
   return <>{children}</>;
 }
 
 export default function App() {
-  const { setUser, setLoading } = useAuthStore();
+  const { setUser, setProfile, setLoading } = useAuthStore();
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setUser(user);
-      setLoading(false);
+      
       if (user) {
         useInventoryStore.getState().initialize(user.uid);
+        
+        try {
+          let userProfile = await getUserProfile(user.uid);
+          
+          if (!userProfile) {
+            // Create default profile for new users
+            await createUserProfile(user.uid, {
+              email: user.email,
+              onboardingCompleted: false,
+            });
+            userProfile = await getUserProfile(user.uid);
+          }
+          
+          setProfile(userProfile);
+        } catch (error) {
+          console.error("Error loading profile:", error);
+        }
       } else {
         useInventoryStore.getState().clear();
+        setProfile(null);
       }
+      
+      setLoading(false);
     });
+
     return () => unsubscribe();
-  }, [setUser, setLoading]);
+  }, [setUser, setProfile, setLoading]);
 
   return (
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<Login />} />
+        
+        {/* Onboarding and Verification routes are protected but separate from AppLayout */}
+        <Route path="/verify-email" element={
+          <RequireAuth>
+            <VerifyEmail />
+          </RequireAuth>
+        } />
+        
+        <Route path="/onboarding" element={
+          <RequireAuth>
+            <RequireVerifiedEmail>
+              <Onboarding />
+            </RequireVerifiedEmail>
+          </RequireAuth>
+        } />
         
         <Route path="/" element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
           <Route index element={<Dashboard />} />
@@ -83,4 +131,19 @@ export default function App() {
       </Routes>
     </BrowserRouter>
   );
+}
+
+// Helpers for the special routes
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuthStore();
+  if (loading) return null;
+  if (!user) return <Navigate to="/login" replace />;
+  return <>{children}</>;
+}
+
+function RequireVerifiedEmail({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuthStore();
+  if (loading) return null;
+  if (user && !user.emailVerified) return <Navigate to="/verify-email" replace />;
+  return <>{children}</>;
 }
