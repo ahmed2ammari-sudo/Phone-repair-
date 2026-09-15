@@ -6,7 +6,7 @@ import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
-  sendEmailVerification
+
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { otpService } from '../services/otpService';
@@ -78,7 +78,7 @@ export default function Login() {
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       await otpService.requestOtp(userCredential.user);
-      navigate('/');
+      navigate('/verify-email');
     } catch (err: any) {
       setError(err.message || "Erreur lors de la création du compte");
     } finally {

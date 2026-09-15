@@ -13,9 +13,17 @@ export default function VerifyEmail() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [code, setCode] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown > 0) {
+      const timer = setTimeout(() => setCooldown(cooldown - 1), 1000);
+      return () => clearTimeout(timer);
+    }
+  }, [cooldown]);
 
   const handleResend = async () => {
-    if (!user) return;
+    if (!user || cooldown > 0) return;
     setError('');
     setSuccess('');
     setLoading(true);
@@ -23,6 +31,7 @@ export default function VerifyEmail() {
     try {
       await otpService.requestOtp(user);
       setSuccess('Un nouveau code a été envoyé.');
+      setCooldown(60);
     } catch (err: any) {
       setError(err.message || "Erreur lors de l'envoi du code.");
     } finally {
@@ -53,7 +62,7 @@ export default function VerifyEmail() {
 
   const handleLogout = async () => {
     await signOut(auth);
-    navigate('/login');
+    navigate('/');
   };
 
   useEffect(() => {
@@ -121,10 +130,10 @@ export default function VerifyEmail() {
           <button
             type="button"
             onClick={handleResend}
-            disabled={loading}
+            disabled={loading || cooldown > 0}
             className="w-full flex items-center justify-center gap-2 py-3 px-4 border border-slate-300 rounded-lg shadow-sm text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50 transition-colors"
           >
-            Renvoyer le code
+            {cooldown > 0 ? `Renvoyer le code (${cooldown}s)` : 'Renvoyer le code'}
           </button>
         </form>
 
