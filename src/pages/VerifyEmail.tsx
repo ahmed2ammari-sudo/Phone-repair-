@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { sendEmailVerification, signOut } from 'firebase/auth';
+import { signOut } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { useAuthStore } from '../store/authStore';
-import { Mail, ArrowRight, LogOut, RefreshCw } from 'lucide-react';
+import { otpService } from '../services/otpService';
+import { Mail, LogOut, RefreshCw, KeyRound } from 'lucide-react';
 
 export default function VerifyEmail() {
   const { user } = useAuthStore();
@@ -11,6 +12,7 @@ export default function VerifyEmail() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [code, setCode] = useState('');
 
   const handleResend = async () => {
     if (!user) return;
@@ -19,31 +21,31 @@ export default function VerifyEmail() {
     setLoading(true);
     
     try {
-      await sendEmailVerification(user);
-      setSuccess('Un e-mail de vérification a été renvoyé.');
+      await otpService.requestOtp(user);
+      setSuccess('Un nouveau code a été envoyé.');
     } catch (err: any) {
-      if (err.code === 'auth/too-many-requests') {
-        setError('Veuillez patienter quelques instants avant de demander un nouvel e-mail.');
-      } else {
-        setError(err.message || "Erreur lors de l'envoi de l'e-mail.");
-      }
+      setError(err.message || "Erreur lors de l'envoi du code.");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleCheckVerified = async () => {
-    if (!user) return;
+  const handleVerify = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!user || code.length !== 6) return;
+    
+    setError('');
+    setSuccess('');
     setLoading(true);
+    
     try {
-      await user.reload(); // Reload the user to get the latest emailVerified status
-      if (user.emailVerified) {
+      await otpService.verifyOtp(user, code);
+      await user.reload(); // Reload user to get latest emailVerified status
+      if (auth.currentUser?.emailVerified) {
         navigate('/onboarding');
-      } else {
-        setError("Votre adresse e-mail n'est pas encore vérifiée.");
       }
     } catch (err: any) {
-      setError("Erreur lors de la vérification du statut.");
+      setError(err.message || "Code invalide.");
     } finally {
       setLoading(false);
     }
@@ -72,12 +74,12 @@ export default function VerifyEmail() {
           </div>
           <h2 className="text-2xl font-bold text-slate-900 mb-2">Vérifiez votre adresse e-mail</h2>
           <p className="text-slate-600 text-sm">
-            Nous avons envoyé un e-mail de vérification à :<br/>
+            Entrez le code à 6 chiffres envoyé à :<br/>
             <span className="font-medium text-slate-900 mt-1 block">{user?.email}</span>
           </p>
         </div>
 
-        <div className="space-y-4 pt-4">
+        <form onSubmit={handleVerify} className="space-y-4 pt-4">
           {error && (
             <div className="bg-red-50 text-red-700 p-3 rounded-lg text-sm border border-red-100 text-center">
               {error}
@@ -88,24 +90,43 @@ export default function VerifyEmail() {
               {success}
             </div>
           )}
+          
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Code de vérification</label>
+            <div className="relative">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                <KeyRound className="h-5 w-5 text-slate-400" />
+              </div>
+              <input
+                type="text"
+                maxLength={6}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                placeholder="000000"
+                className="pl-10 block w-full rounded-lg border border-slate-300 px-3 py-2 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:text-lg tracking-widest font-mono text-center"
+                required
+              />
+            </div>
+          </div>
 
           <button
-            onClick={handleCheckVerified}
-            disabled={loading}
+            type="submit"
+            disabled={loading || code.length !== 6}
             className="w-full flex items-center justify-center gap-2 py-3 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50 transition-colors"
           >
-            {loading ? <RefreshCw className="w-5 h-5 animate-spin" /> : <ArrowRight className="w-5 h-5" />}
-            J'ai vérifié mon e-mail
+            {loading ? <RefreshCw className="w-5 h-5 animate-spin" /> : null}
+            Valider le code
           </button>
-
+          
           <button
+            type="button"
             onClick={handleResend}
             disabled={loading}
             className="w-full flex items-center justify-center gap-2 py-3 px-4 border border-slate-300 rounded-lg shadow-sm text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50 transition-colors"
           >
-            Renvoyer l'e-mail
+            Renvoyer le code
           </button>
-        </div>
+        </form>
 
         <div className="pt-4 text-center">
           <button

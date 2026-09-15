@@ -9,6 +9,7 @@ import {
   sendEmailVerification
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
+import { otpService } from '../services/otpService';
 import { useTranslation } from 'react-i18next';
 import { Mail, Key, LogIn, UserPlus, ArrowLeft } from 'lucide-react';
 
@@ -76,7 +77,7 @@ export default function Login() {
     setLoading(true);
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      await sendEmailVerification(userCredential.user);
+      await otpService.requestOtp(userCredential.user);
       navigate('/');
     } catch (err: any) {
       setError(err.message || "Erreur lors de la création du compte");
