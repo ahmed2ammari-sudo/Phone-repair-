@@ -7,10 +7,22 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
-if (import.meta.env.DEV) {
+const env = (import.meta as any).env;
+
+const shouldUseAuthEmulator =
+  env?.VITE_USE_AUTH_EMULATOR === 'true' &&
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' ||
+   window.location.hostname === '127.0.0.1');
+
+if (shouldUseAuthEmulator) {
   const globalObj = window as any;
+
   if (!globalObj._firebaseAuthEmulatorConnected) {
-    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', {
+      disableWarnings: true,
+    });
+
     globalObj._firebaseAuthEmulatorConnected = true;
   }
 }

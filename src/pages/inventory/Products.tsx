@@ -1,16 +1,20 @@
 import { useTranslation } from 'react-i18next';
 import { useInventoryStore } from '../../store/inventoryStore';
 import { formatCurrency, cn } from '../../lib/utils';
-import { Search, AlertCircle, Pencil, Trash2, RotateCcw, CheckCircle, AlertTriangle } from 'lucide-react';
+import { Search, AlertCircle, Pencil, Trash2, RotateCcw, CheckCircle, AlertTriangle, QrCode, Printer } from 'lucide-react';
 import { useState } from 'react';
 import ProductModal from '../../components/inventory/ProductModal';
 import DeleteProductModal from '../../components/inventory/DeleteProductModal';
+import VariantQrModal from '../../components/inventory/VariantQrModal';
+import BatchQrPrintModal from '../../components/inventory/BatchQrPrintModal';
+import QrScannerModal from '../../components/common/QrScannerModal';
 import { reactivateProduct } from '../../services/productService';
 import { Product, ProductVariant } from '../../types';
 
 export default function Products() {
   const { t } = useTranslation();
   const getEnrichedVariants = useInventoryStore(state => state.getEnrichedVariants);
+  const resolveVariantFromQr = useInventoryStore(state => state.resolveVariantFromQr);
   const products = useInventoryStore(state => state.products);
   const loading = useInventoryStore(state => state.loading);
   const error = useInventoryStore(state => state.error);
@@ -22,6 +26,12 @@ export default function Products() {
   const [statusFilter, setStatusFilter] = useState<'active' | 'archived' | 'all'>('active');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(null);
+  
+  // QR modal states
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [selectedVariantForQr, setSelectedVariantForQr] = useState<ProductVariant | null>(null);
+  const [isBatchPrintOpen, setIsBatchPrintOpen] = useState(false);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
   
   // Delete / Archive modal state
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -92,6 +102,17 @@ export default function Products() {
     }
   };
 
+  const handleScanVariant = (scannedText: string) => {
+    const found = resolveVariantFromQr(scannedText);
+    if (found) {
+      setSearchTerm(found.sku);
+      showToast(`Variante détectée : ${found.productName || found.sku}`, 'success');
+    } else {
+      setSearchTerm(scannedText);
+      showToast(`Aucune variante trouvée pour le code : ${scannedText}`, 'error');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
@@ -101,12 +122,23 @@ export default function Products() {
             Gestion du catalogue, variantes, prix et cycle de vie des produits
           </p>
         </div>
-        <button 
-          onClick={handleOpenAdd}
-          className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 transition-colors font-medium self-start sm:self-auto shadow-sm"
-        >
-          {t('products.add')}
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button 
+            type="button"
+            onClick={() => setIsBatchPrintOpen(true)}
+            className="bg-white text-slate-700 border border-slate-300 px-3.5 py-2 rounded-md hover:bg-slate-50 transition-colors font-medium text-sm flex items-center gap-1.5 shadow-xs"
+            title="Imprimer des planches d'étiquettes QR"
+          >
+            <Printer className="w-4 h-4 text-slate-500" />
+            <span className="hidden sm:inline">Étiquettes QR</span>
+          </button>
+          <button 
+            onClick={handleOpenAdd}
+            className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 transition-colors font-medium text-sm shadow-sm"
+          >
+            {t('products.add')}
+          </button>
+        </div>
       </div>
 
       {toast && (
@@ -132,15 +164,26 @@ export default function Products() {
       
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="p-4 border-b border-slate-200 bg-slate-50 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
-            <input
-              type="text"
-              placeholder="Rechercher par SKU ou nom..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm bg-white"
-            />
+          <div className="flex items-center gap-2 flex-1 max-w-md">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
+              <input
+                type="text"
+                placeholder="Rechercher par SKU ou nom..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-10 pr-4 py-2 border border-slate-300 rounded-md focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm bg-white"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsScannerOpen(true)}
+              className="bg-white border border-slate-300 text-slate-700 hover:text-indigo-600 hover:bg-slate-50 px-3 py-2 rounded-md flex items-center gap-1.5 text-sm font-medium transition-colors shrink-0 shadow-xs"
+              title="Scanner un QR Code pour filtrer la pièce"
+            >
+              <QrCode className="w-4 h-4 text-indigo-600" />
+              <span className="hidden sm:inline">Scanner</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-2 bg-slate-200/70 p-1 rounded-lg self-start">
@@ -274,6 +317,18 @@ export default function Products() {
                             )}
                             <button
                               type="button"
+                              onClick={() => {
+                                setSelectedVariantForQr(variant);
+                                setIsQrModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-900 font-medium text-xs px-2.5 py-1.5 rounded border border-slate-300 hover:bg-slate-100 transition-colors"
+                              title="Afficher et imprimer le QR Code"
+                            >
+                              <QrCode className="w-3.5 h-3.5 text-indigo-600" />
+                              QR
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => handleOpenDelete(variant)}
                               className="inline-flex items-center gap-1 text-rose-600 hover:text-rose-900 font-medium text-xs px-2.5 py-1.5 rounded border border-rose-200 hover:bg-rose-50 transition-colors"
                               title="Supprimer ou archiver ce produit"
@@ -314,6 +369,32 @@ export default function Products() {
         onSuccess={() => {
           showToast('Opération effectuée avec succès.', 'success');
         }}
+      />
+
+      {/* QR Code Single Variant Modal */}
+      <VariantQrModal
+        isOpen={isQrModalOpen}
+        onClose={() => {
+          setIsQrModalOpen(false);
+          setSelectedVariantForQr(null);
+        }}
+        variant={selectedVariantForQr}
+      />
+
+      {/* QR Code Batch Print Modal */}
+      <BatchQrPrintModal
+        isOpen={isBatchPrintOpen}
+        onClose={() => setIsBatchPrintOpen(false)}
+        variants={allVariants}
+      />
+
+      {/* QR Scanner Modal for Search & Lookup */}
+      <QrScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onScan={handleScanVariant}
+        title="Scanner pour trouver un produit"
+        description="Positionnez le QR code de la pièce pour filtrer instantanément"
       />
     </div>
   );

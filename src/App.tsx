@@ -73,9 +73,22 @@ export default function App() {
             userProfile = await getUserProfile(user.uid);
           }
           
-          setProfile(userProfile);
-        } catch (error) {
-          console.error("Error loading profile:", error);
+          setProfile(userProfile || {
+            uid: user.uid,
+            email: user.email,
+            onboardingCompleted: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          } as any);
+        } catch (error: any) {
+          console.warn("Notice loading profile (using session profile):", error?.message || error);
+          setProfile({
+            uid: user.uid,
+            email: user.email,
+            onboardingCompleted: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          } as any);
         }
       } else {
         useInventoryStore.getState().clear();

@@ -1,11 +1,12 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, Plus, Sparkles } from 'lucide-react';
+import { X, Plus, Sparkles, QrCode } from 'lucide-react';
 import { useInventoryStore } from '../../store/inventoryStore';
 import { createProduct, updateProduct } from '../../services/productService';
 import { Product, ProductVariant } from '../../types';
 import { cn } from '../../lib/utils';
 import QuickAddReferenceModal from './QuickAddReferenceModal';
+import VariantQrModal from './VariantQrModal';
 import {
   ReferenceType,
   ensureDefaultReferencesIfEmpty,
@@ -44,6 +45,7 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
 
   // Quick-add modal state for reference data
   const [quickAddModal, setQuickAddModal] = useState<{
@@ -420,7 +422,17 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
                   placeholder="Ex: IPH-12-OLED"
                 />
                 {isEditing && (
-                  <p className="text-xs text-slate-500 mt-1">Le SKU est verrouillé pour préserver l'historique.</p>
+                  <div className="flex items-center justify-between mt-1">
+                    <p className="text-xs text-slate-500">Le SKU est verrouillé pour préserver l'historique.</p>
+                    <button
+                      type="button"
+                      onClick={() => setIsQrModalOpen(true)}
+                      className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 transition-colors"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      Voir QR Code
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -579,6 +591,18 @@ export default function ProductModal({ isOpen, onClose, variantToEdit }: Product
           existingNames={getExistingNamesForType(quickAddModal.type)}
           onSuccess={handleOptionCreated}
         />
+
+        {variantToEdit && (
+          <VariantQrModal
+            isOpen={isQrModalOpen}
+            onClose={() => setIsQrModalOpen(false)}
+            variant={{
+              ...variantToEdit,
+              productName: name,
+              sellingPrice: sellingPrice === '' ? 0 : Number(sellingPrice),
+            }}
+          />
+        )}
       </div>
     </div>
   );

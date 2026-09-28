@@ -6,7 +6,8 @@ import { db } from '../../lib/firebase';
 import { consumeRepairPart } from '../../services/repairService';
 import { useInventoryStore } from '../../store/inventoryStore';
 import { formatCurrency, cn } from '../../lib/utils';
-import { Smartphone, Package, AlertCircle } from 'lucide-react';
+import { Smartphone, Package, AlertCircle, QrCode } from 'lucide-react';
+import QrScannerModal from '../../components/common/QrScannerModal';
 
 interface Repair {
   id: string;
@@ -50,6 +51,7 @@ export default function RepairDetails() {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const getVariantBySku = useInventoryStore(state => state.getVariantBySku);
+  const resolveVariantFromQr = useInventoryStore(state => state.resolveVariantFromQr);
   const products = useInventoryStore(state => state.products);
   
   const [repair, setRepair] = useState<Repair | null>(null);
@@ -61,6 +63,7 @@ export default function RepairDetails() {
   const [partQty, setPartQty] = useState(1);
   const [partError, setPartError] = useState('');
   const [consuming, setConsuming] = useState(false);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
 
   // Edit status state
   const [updating, setUpdating] = useState(false);
@@ -112,8 +115,8 @@ export default function RepairDetails() {
     setConsuming(true);
     
     try {
-      const variant = getVariantBySku(skuSearch.trim());
-      if (!variant) throw new Error(`SKU introuvable: ${skuSearch}`);
+      const variant = resolveVariantFromQr(skuSearch.trim()) || getVariantBySku(skuSearch.trim());
+      if (!variant) throw new Error(`SKU ou QR code introuvable: ${skuSearch}`);
       if (variant.currentStock < partQty) throw new Error(`Stock insuffisant. Actuel: ${variant.currentStock}`);
       
       await consumeRepairPart(id, {
@@ -128,6 +131,17 @@ export default function RepairDetails() {
       setPartError(err.message || 'Erreur lors de la consommation');
     } finally {
       setConsuming(false);
+    }
+  };
+
+  const handleQrScan = (scannedText: string) => {
+    const variant = resolveVariantFromQr(scannedText);
+    if (variant) {
+      setSkuSearch(variant.sku);
+      setPartError('');
+    } else {
+      setSkuSearch(scannedText);
+      setPartError(`QR non reconnu : ${scannedText}`);
     }
   };
 
@@ -222,9 +236,19 @@ export default function RepairDetails() {
                 <button
                   type="submit"
                   disabled={consuming || repair.status === 'DELIVERED' || !skuSearch.trim()}
-                  className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 disabled:opacity-50 whitespace-nowrap"
+                  className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 disabled:opacity-50 whitespace-nowrap font-medium shadow-xs"
                 >
                   {consuming ? '...' : 'Consommer'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsScannerOpen(true)}
+                  disabled={consuming || repair.status === 'DELIVERED'}
+                  className="bg-white border border-slate-300 text-slate-700 hover:text-indigo-600 hover:bg-slate-50 px-3 py-2 rounded-md flex items-center gap-1.5 font-medium shadow-xs shrink-0 transition-colors disabled:opacity-50"
+                  title="Scanner le QR Code de la pièce"
+                >
+                  <QrCode className="w-4 h-4 text-indigo-600" />
+                  <span className="hidden sm:inline">Scanner</span>
                 </button>
               </form>
               <p className="text-xs text-slate-500 mt-2 flex items-center">
@@ -321,6 +345,14 @@ export default function RepairDetails() {
           </div>
         </div>
       </div>
+
+      <QrScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onScan={handleQrScan}
+        title="Scanner une pièce détachée"
+        description="Positionnez le QR code de la pièce pour la consommer dans cette réparation"
+      />
     </div>
   );
 }

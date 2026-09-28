@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { signOut } from 'firebase/auth';
 import { auth } from '../lib/firebase';
@@ -39,7 +39,7 @@ export default function VerifyEmail() {
     }
   };
 
-  const handleVerify = async (e?: React.FormEvent) => {
+  const handleVerify = async (e?: FormEvent) => {
     if (e) e.preventDefault();
     if (!user || code.length !== 6) return;
     

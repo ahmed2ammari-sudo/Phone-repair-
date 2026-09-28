@@ -4,9 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { useInventoryStore } from '../../store/inventoryStore';
 import { confirmPurchase } from '../../services/purchaseService';
 import { formatCurrency } from '../../lib/utils';
-import { Search, Plus, Trash2 } from 'lucide-react';
+import { Search, Plus, Trash2, QrCode, CheckCircle } from 'lucide-react';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db, auth } from '../../lib/firebase';
+import QrScannerModal from '../../components/common/QrScannerModal';
+import { ProductVariant } from '../../types';
 
 interface CartItem {
   variantId: string;
@@ -20,6 +22,7 @@ export default function NewPurchase() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const getVariantBySku = useInventoryStore(state => state.getVariantBySku);
+  const resolveVariantFromQr = useInventoryStore(state => state.resolveVariantFromQr);
   const getEnrichedVariants = useInventoryStore(state => state.getEnrichedVariants);
   const products = useInventoryStore(state => state.products);
   const suppliers = useInventoryStore(state => state.suppliers);
@@ -31,6 +34,8 @@ export default function NewPurchase() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [successNotice, setSuccessNotice] = useState('');
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
   
   const suggestionsRef = useRef<HTMLDivElement>(null);
   
@@ -59,16 +64,7 @@ export default function NewPurchase() {
     setShowSuggestions(false);
   };
 
-  const handleSearch = (e: FormEvent) => {
-    e.preventDefault();
-    if (!skuSearch.trim()) return;
-
-    const variant = getVariantBySku(skuSearch.trim());
-    if (!variant) {
-      setError(`SKU introuvable: ${skuSearch}`);
-      return;
-    }
-
+  const addVariantToPurchaseCart = (variant: ProductVariant): boolean => {
     const product = products.find(p => p.id === variant.productId);
     const defaultUnitCost = (typeof variant.purchasePrice === 'number' && variant.purchasePrice > 0)
       ? variant.purchasePrice
@@ -80,8 +76,9 @@ export default function NewPurchase() {
       newCart[existingIndex].quantity += 1;
       setCart(newCart);
       setError('');
+      return true;
     } else {
-      setCart([...cart, {
+      setCart(prev => [...prev, {
         variantId: variant.id,
         sku: variant.sku,
         name: product?.name || 'Produit inconnu',
@@ -89,9 +86,36 @@ export default function NewPurchase() {
         unitCost: defaultUnitCost,
       }]);
       setError('');
+      return true;
     }
-    
+  };
+
+  const handleSearch = (e: FormEvent) => {
+    e.preventDefault();
+    if (!skuSearch.trim()) return;
+
+    const variant = resolveVariantFromQr(skuSearch.trim()) || getVariantBySku(skuSearch.trim());
+    if (!variant) {
+      setError(`SKU ou QR code introuvable: ${skuSearch}`);
+      return;
+    }
+
+    addVariantToPurchaseCart(variant);
     setSkuSearch('');
+  };
+
+  const handleQrScan = (scannedText: string) => {
+    const variant = resolveVariantFromQr(scannedText);
+    if (!variant) {
+      setError(`QR Code non reconnu ou pièce introuvable : ${scannedText}`);
+      return;
+    }
+
+    const success = addVariantToPurchaseCart(variant);
+    if (success) {
+      setSuccessNotice(`Ajouté à l'achat : ${variant.productName || variant.sku}`);
+      setTimeout(() => setSuccessNotice(''), 3500);
+    }
   };
 
   const updateQuantity = (index: number, newQty: number) => {
@@ -244,11 +268,26 @@ export default function NewPurchase() {
                   </div>
                 )}
               </div>
-              <button type="submit" className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 flex items-center">
+              <button type="submit" className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 flex items-center font-medium shadow-xs">
                 <Plus className="w-5 h-5 mr-1" /> Ajouter
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsScannerOpen(true)}
+                className="bg-white border border-slate-300 text-slate-700 hover:text-indigo-600 hover:bg-slate-50 px-4 py-2 rounded-md flex items-center gap-1.5 font-medium shadow-xs shrink-0 transition-colors"
+                title="Scanner le QR Code de la pièce pour l'achat"
+              >
+                <QrCode className="w-4 h-4 text-indigo-600" />
+                <span className="hidden sm:inline">Scanner QR</span>
               </button>
             </form>
             {error && <p className="text-red-500 text-sm mt-2">{error}</p>}
+            {successNotice && (
+              <div className="flex items-center gap-2 text-emerald-600 text-sm mt-2 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg">
+                <CheckCircle className="w-4 h-4 shrink-0" />
+                <span>{successNotice}</span>
+              </div>
+            )}
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -331,6 +370,15 @@ export default function NewPurchase() {
           </div>
         </div>
       </div>
+
+      <QrScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onScan={handleQrScan}
+        title="Scanner pour ajouter à l'achat"
+        description="Pointez la caméra vers le QR code de la pièce"
+        allowContinuous={true}
+      />
     </div>
   );
 }

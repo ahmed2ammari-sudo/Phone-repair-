@@ -171,9 +171,31 @@
         "userId": { "type": "string", "maxLength": 50 }
       },
       "required": ["action", "entityType", "entityId", "createdAt", "userId"]
+    },
+    "userProfile": {
+      "title": "User Profile",
+      "description": "User account profile and preferences",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 255 },
+        "onboardingCompleted": { "type": "boolean" },
+        "fullName": { "type": "string", "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 50 },
+        "storeName": { "type": "string", "maxLength": 150 },
+        "storeAddress": { "type": "string", "maxLength": 255 },
+        "storeCity": { "type": "string", "maxLength": 100 },
+        "storeCountry": { "type": "string", "maxLength": 100 },
+        "currency": { "type": "string", "maxLength": 10 },
+        "timezone": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["uid", "onboardingCompleted"]
     }
   },
   "firestore": {
+    "users/{uid}": { "schema": { "$ref": "#/entities/userProfile" }, "description": "User profiles" },
     "products": { "schema": { "$ref": "#/entities/product" }, "description": "All products" },
     "productVariants": { "schema": { "$ref": "#/entities/productVariant" }, "description": "All product variants" },
     "stockMovements": { "schema": { "$ref": "#/entities/stockMovement" }, "description": "Stock movement ledger" },

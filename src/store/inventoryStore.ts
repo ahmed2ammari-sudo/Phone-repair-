@@ -23,6 +23,8 @@ interface InventoryState {
   clear: () => void;
   initialize: (uid?: string) => void;
   getVariantBySku: (sku: string) => ProductVariant | undefined;
+  getVariantById: (id: string) => ProductVariant | undefined;
+  resolveVariantFromQr: (scannedText: string) => ProductVariant | undefined;
   getEnrichedVariants: (includeArchived?: boolean) => ProductVariant[];
 }
 
@@ -135,6 +137,52 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
   getVariantBySku: (sku: string) => {
     const variants = get().variants;
     return variants.find(v => v.active !== false && v.sku.toLowerCase() === sku.toLowerCase());
+  },
+
+  getVariantById: (id: string) => {
+    const variants = get().variants;
+    return variants.find(v => v.id === id && v.active !== false);
+  },
+
+  resolveVariantFromQr: (scannedText: string) => {
+    if (!scannedText || typeof scannedText !== 'string') return undefined;
+    const text = scannedText.trim();
+    const { variants } = get();
+
+    // 1. Try parsing JSON payload (e.g. {"type":"DEVICIO_VARIANT","variantId":"...","sku":"..."})
+    if (text.startsWith('{') && text.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed.variantId) {
+          const found = variants.find(v => v.id === parsed.variantId && v.active !== false);
+          if (found) return found;
+        }
+        if (parsed.sku) {
+          const found = variants.find(v => v.active !== false && v.sku.toLowerCase() === String(parsed.sku).toLowerCase());
+          if (found) return found;
+        }
+      } catch {
+        // Fall through to regular lookup
+      }
+    }
+
+    // 2. Try URL / URI scheme (e.g. devicio://variant/[id] or https://.../variants/[id])
+    if (text.includes('/variant/')) {
+      const parts = text.split('/variant/');
+      const extractedId = parts[parts.length - 1].split('?')[0].split('#')[0].trim();
+      const found = variants.find(v => v.id === extractedId && v.active !== false);
+      if (found) return found;
+    }
+
+    // 3. Try exact variant document ID match
+    const byId = variants.find(v => v.id === text && v.active !== false);
+    if (byId) return byId;
+
+    // 4. Try exact SKU match (case-insensitive)
+    const bySku = variants.find(v => v.active !== false && v.sku.toLowerCase() === text.toLowerCase());
+    if (bySku) return bySku;
+
+    return undefined;
   },
 
   getEnrichedVariants: (includeArchived: boolean = false) => {
