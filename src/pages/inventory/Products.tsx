@@ -1,14 +1,16 @@
 import { useTranslation } from 'react-i18next';
 import { useInventoryStore } from '../../store/inventoryStore';
 import { formatCurrency, cn } from '../../lib/utils';
-import { Search, AlertCircle, Pencil, Trash2, RotateCcw, CheckCircle, AlertTriangle, QrCode, Printer } from 'lucide-react';
+import { Search, AlertCircle, Pencil, Trash2, RotateCcw, CheckCircle, AlertTriangle, QrCode, Printer, FileSpreadsheet, Download } from 'lucide-react';
 import { useState } from 'react';
 import ProductModal from '../../components/inventory/ProductModal';
 import DeleteProductModal from '../../components/inventory/DeleteProductModal';
 import VariantQrModal from '../../components/inventory/VariantQrModal';
 import BatchQrPrintModal from '../../components/inventory/BatchQrPrintModal';
+import ExcelProductImportModal from '../../components/inventory/ExcelProductImportModal';
 import QrScannerModal from '../../components/common/QrScannerModal';
 import { reactivateProduct } from '../../services/productService';
+import { downloadProductImportTemplate } from '../../services/excelProductImportService';
 import { Product, ProductVariant } from '../../types';
 
 export default function Products() {
@@ -16,6 +18,10 @@ export default function Products() {
   const getEnrichedVariants = useInventoryStore(state => state.getEnrichedVariants);
   const resolveVariantFromQr = useInventoryStore(state => state.resolveVariantFromQr);
   const products = useInventoryStore(state => state.products);
+  const categories = useInventoryStore(state => state.categories);
+  const brands = useInventoryStore(state => state.brands);
+  const qualities = useInventoryStore(state => state.qualities);
+  const technologies = useInventoryStore(state => state.technologies);
   const loading = useInventoryStore(state => state.loading);
   const error = useInventoryStore(state => state.error);
   
@@ -32,6 +38,7 @@ export default function Products() {
   const [selectedVariantForQr, setSelectedVariantForQr] = useState<ProductVariant | null>(null);
   const [isBatchPrintOpen, setIsBatchPrintOpen] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [isExcelImportOpen, setIsExcelImportOpen] = useState(false);
   
   // Delete / Archive modal state
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -122,7 +129,7 @@ export default function Products() {
             Gestion du catalogue, variantes, prix et cycle de vie des produits
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button 
             type="button"
             onClick={() => setIsBatchPrintOpen(true)}
@@ -131,6 +138,31 @@ export default function Products() {
           >
             <Printer className="w-4 h-4 text-slate-500" />
             <span className="hidden sm:inline">Étiquettes QR</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              downloadProductImportTemplate({
+                categories,
+                brands,
+                qualities,
+                technologies,
+              })
+            }
+            className="bg-white text-slate-700 border border-slate-300 px-3.5 py-2 rounded-md hover:bg-slate-50 transition-colors font-medium text-sm flex items-center gap-1.5 shadow-xs"
+            title={t('products.excelImport.downloadTemplate')}
+          >
+            <Download className="w-4 h-4 text-slate-500" />
+            <span className="hidden sm:inline">{t('products.excelImport.downloadTemplate')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsExcelImportOpen(true)}
+            className="bg-white text-slate-700 border border-slate-300 px-3.5 py-2 rounded-md hover:bg-slate-50 transition-colors font-medium text-sm flex items-center gap-1.5 shadow-xs"
+            title={t('products.excelImport.importButton')}
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+            <span>{t('products.excelImport.importButton')}</span>
           </button>
           <button 
             onClick={handleOpenAdd}
@@ -395,6 +427,19 @@ export default function Products() {
         onScan={handleScanVariant}
         title="Scanner pour trouver un produit"
         description="Positionnez le QR code de la pièce pour filtrer instantanément"
+      />
+
+      {/* Excel Bulk Import Modal */}
+      <ExcelProductImportModal
+        isOpen={isExcelImportOpen}
+        onClose={() => setIsExcelImportOpen(false)}
+        onImportComplete={(imported, failed, skipped) => {
+          if (imported > 0 && failed === 0 && skipped === 0) {
+            showToast(`${imported} produit(s) importé(s) avec succès depuis Excel.`, 'success');
+          } else if (imported > 0) {
+            showToast(`${imported} importé(s), ${failed} échoué(s), ${skipped} ignoré(s).`, 'success');
+          }
+        }}
       />
     </div>
   );
