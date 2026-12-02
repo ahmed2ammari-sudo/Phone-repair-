@@ -80,3 +80,12 @@ h2{margin:7px 0 0;font-family:Segoe UI, Arial, sans-serif;font-size:22px}
 .transaction-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px;align-items:start}
 .status-select{max-width:150px;border:1px solid #35465f;border-radius:7px;background:#0b1423;color:#dbeafe;padding:7px;font:inherit;font-size:10px}
 @media(max-width:900px){.transaction-columns{grid-template-columns:1fr}}
+
+.backup-panel{display:flex;justify-content:space-between;align-items:center;gap:22px;border:1px solid #2c3c55;border-radius:14px;background:#111d30;padding:20px;margin-bottom:14px}
+.backup-panel h3{margin:0 0 8px;font-size:14px;color:#e7eef9}
+.backup-panel p{margin:0 0 9px;max-width:620px;color:#9aabc3;font-size:12px;line-height:1.7}
+.backup-panel small{color:#71839e;font-size:10px}
+.backup-actions{display:flex;flex-direction:column;gap:8px;min-width:190px}
+.backup-actions button{white-space:nowrap}
+.secondary-button{background:#26364e!important;color:#d8e5f7!important;border:1px solid #405572!important}
+@media(max-width:760px){.backup-panel{align-items:stretch;flex-direction:column}.backup-actions{min-width:0}}
