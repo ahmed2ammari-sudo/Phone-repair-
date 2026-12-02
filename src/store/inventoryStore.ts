@@ -122,7 +122,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
       if (get().currentUserId !== userId) return;
 
       const subscriptions: Array<() => void> = [];
-      const subscribe = <T,>(
+      const subscribe = <T extends { id: string },>(
         collectionName: string,
         firestoreQuery: Query,
         apply: (items: T[]) => void,
