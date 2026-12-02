@@ -17,42 +17,31 @@ export interface UserProfile {
   updatedAt: any;
 }
 
+/**
+ * Returns null only when Firestore confirms the profile document does not exist.
+ * Network/permission failures are propagated so callers cannot mistake them for
+ * a new user and silently create or approve a profile.
+ */
 export const getUserProfile = async (uid: string): Promise<UserProfile | null> => {
-  try {
-    const docRef = doc(db, 'users', uid);
-    const docSnap = await getDoc(docRef);
-    if (docSnap.exists()) {
-      return docSnap.data() as UserProfile;
-    }
-    return null;
-  } catch (error: any) {
-    console.warn(`Firestore profile read warning for ${uid}:`, error?.message || error);
-    return null;
-  }
+  const docRef = doc(db, 'users', uid);
+  const docSnap = await getDoc(docRef);
+  return docSnap.exists() ? (docSnap.data() as UserProfile) : null;
 };
 
 export const createUserProfile = async (uid: string, data: Partial<UserProfile>): Promise<void> => {
-  try {
-    const docRef = doc(db, 'users', uid);
-    await setDoc(docRef, {
-      ...data,
-      uid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    }, { merge: true });
-  } catch (error: any) {
-    console.warn(`Firestore profile create warning for ${uid}:`, error?.message || error);
-  }
+  const docRef = doc(db, 'users', uid);
+  await setDoc(docRef, {
+    ...data,
+    uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
 };
 
 export const updateUserProfile = async (uid: string, data: Partial<UserProfile>): Promise<void> => {
-  try {
-    const docRef = doc(db, 'users', uid);
-    await setDoc(docRef, {
-      ...data,
-      updatedAt: serverTimestamp(),
-    }, { merge: true });
-  } catch (error: any) {
-    console.warn(`Firestore profile update warning for ${uid}:`, error?.message || error);
-  }
+  const docRef = doc(db, 'users', uid);
+  await setDoc(docRef, {
+    ...data,
+    updatedAt: serverTimestamp(),
+  }, { merge: true });
 };
