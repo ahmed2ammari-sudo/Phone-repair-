@@ -62,6 +62,32 @@ interface ContactItem {
   notes: string;
   active: boolean;
 }
+interface SaleSummary {
+  id: string; number: string; customerName: string | null; status: string;
+  total: number; totalCost: number; totalProfit: number; paid: number; balance: number; dateMs: number;
+}
+interface PurchaseSummary {
+  id: string; number: string; supplierName: string | null; status: string;
+  total: number; paid: number; balance: number; dateMs: number;
+}
+interface RepairSummary {
+  id: string; number: string; customerName: string | null; deviceBrand: string; deviceModel: string;
+  problemReported: string; status: string; repairPrice: number; partsCost: number;
+  profit: number; paid: number; balance: number; dateMs: number;
+}
+interface TransactionSnapshot {
+  sales: SaleSummary[]; purchases: PurchaseSummary[]; repairs: RepairSummary[];
+}
+interface ExpenseItem {
+  id: string; category: string; description: string; amount: number; expenseDateMs: number; notes: string;
+}
+interface PaymentItem {
+  id: string; entityType: string; entityId: string; amount: number;
+  paymentMethod: string; notes: string; createdAtMs: number;
+}
+interface FinanceSnapshot {
+  expenses: ExpenseItem[]; payments: PaymentItem[];
+}
 
 const emptyProduct = {
   name: '',
@@ -85,6 +111,14 @@ export default function DesktopApp() {
   const [session, setSession] = useState<LocalSession | null>(null);
   const [catalog, setCatalog] = useState<CatalogSnapshot>({ references: [], products: [] });
   const [contacts, setContacts] = useState<ContactItem[]>([]);
+  const [transactions, setTransactions] = useState<TransactionSnapshot>({ sales: [], purchases: [], repairs: [] });
+  const [finance, setFinance] = useState<FinanceSnapshot>({ expenses: [], payments: [] });
+  const [saleForm, setSaleForm] = useState({ variantId: '', customerId: '', quantity: '1', unitPrice: '0', notes: '' });
+  const [purchaseForm, setPurchaseForm] = useState({ variantId: '', supplierId: '', quantity: '1', unitCost: '0', referenceNumber: '', notes: '' });
+  const [repairForm, setRepairForm] = useState({ customerId: '', deviceBrand: '', deviceModel: '', problemReported: '', repairPrice: '0', imei: '', serialNumber: '', deviceCondition: '', accessoriesReceived: '', notes: '' });
+  const [repairPartForm, setRepairPartForm] = useState({ repairId: '', variantId: '', quantity: '1' });
+  const [expenseForm, setExpenseForm] = useState({ category: '', description: '', amount: '', expenseDate: new Date().toISOString().slice(0, 10), notes: '' });
+  const [paymentForm, setPaymentForm] = useState({ entityType: 'SALE', entityId: '', amount: '', paymentMethod: 'CASH', notes: '' });
   const [contactKind, setContactKind] = useState<'customer' | 'supplier'>('customer');
   const [contactForm, setContactForm] = useState({ name: '', phone: '', email: '', address: '', notes: '' });
   const [username, setUsername] = useState('');
@@ -110,13 +144,17 @@ export default function DesktopApp() {
   async function refreshCatalog(token: string) {
     setCatalogLoading(true);
     try {
-      const [result, customers, suppliers] = await Promise.all([
+      const [result, customers, suppliers, transactionResult, financeResult] = await Promise.all([
         invoke<CatalogSnapshot>('list_catalog', { token }),
         invoke<ContactItem[]>('list_contacts', { token, kind: 'customer' }),
         invoke<ContactItem[]>('list_contacts', { token, kind: 'supplier' }),
+        invoke<TransactionSnapshot>('list_transactions', { token }),
+        invoke<FinanceSnapshot>('list_finance', { token }),
       ]);
       setCatalog(result);
       setContacts([...customers, ...suppliers]);
+      setTransactions(transactionResult);
+      setFinance(financeResult);
     } finally {
       setCatalogLoading(false);
     }
@@ -141,6 +179,8 @@ export default function DesktopApp() {
     if (!session) {
       setCatalog({ references: [], products: [] });
       setContacts([]);
+      setTransactions({ sales: [], purchases: [], repairs: [] });
+      setFinance({ expenses: [], payments: [] });
       return;
     }
     let active = true;
@@ -148,10 +188,14 @@ export default function DesktopApp() {
       invoke<CatalogSnapshot>('list_catalog', { token: session.token }),
       invoke<ContactItem[]>('list_contacts', { token: session.token, kind: 'customer' }),
       invoke<ContactItem[]>('list_contacts', { token: session.token, kind: 'supplier' }),
-    ]).then(([result, customers, suppliers]) => {
+      invoke<TransactionSnapshot>('list_transactions', { token: session.token }),
+      invoke<FinanceSnapshot>('list_finance', { token: session.token }),
+    ]).then(([result, customers, suppliers, transactionResult, financeResult]) => {
       if (!active) return;
       setCatalog(result);
       setContacts([...customers, ...suppliers]);
+      setTransactions(transactionResult);
+      setFinance(financeResult);
     }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { active = false; };
   }, [session?.token]);
