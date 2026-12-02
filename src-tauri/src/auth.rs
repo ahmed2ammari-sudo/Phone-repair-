@@ -17,8 +17,8 @@ pub struct LocalAuthState {
 }
 
 #[derive(Clone)]
-struct SessionUser {
-    user_id: String,
+pub(crate) struct SessionUser {
+    pub(crate) user_id: String,
     username: String,
     display_name: String,
     role: String,
@@ -67,6 +67,21 @@ fn create_session(
         display_name: user.display_name,
         role: user.role,
     })
+}
+
+pub(crate) fn require_user(
+    state: &State<'_, LocalAuthState>,
+    token: &str,
+    requested_user_id: &str,
+) -> Result<(), String> {
+    let sessions = state.sessions.lock()
+        .map_err(|_| "Authentication state is unavailable".to_string())?;
+    let session = sessions.get(token)
+        .ok_or_else(|| "A valid local login is required".to_string())?;
+    if session.user_id != requested_user_id {
+        return Err("The active session does not own the requested data".to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
