@@ -27,8 +27,6 @@ interface InventoryState {
   getEnrichedVariants: (includeArchived?: boolean) => ProductVariant[];
 }
 
-type CachedRecord = { id: string; [key: string]: unknown };
-
 export const useInventoryStore = create<InventoryState>((set, get) => ({
   products: [],
   variants: [],
@@ -124,7 +122,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
       if (get().currentUserId !== userId) return;
 
       const subscriptions: Array<() => void> = [];
-      const subscribe = <T extends CachedRecord>(
+      const subscribe = <T,>(
         collectionName: string,
         firestoreQuery: Query,
         apply: (items: T[]) => void,
@@ -138,7 +136,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
             const documents = snapshot.docs.map(document => ({
               id: document.id,
               ...document.data(),
-            })) as T[];
+            })) as unknown as T[];
 
             try {
               await persistDesktopCollection(userId, collectionName, documents);
