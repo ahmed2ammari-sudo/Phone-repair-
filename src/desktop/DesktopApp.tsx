@@ -88,6 +88,9 @@ interface PaymentItem {
 interface FinanceSnapshot {
   expenses: ExpenseItem[]; payments: PaymentItem[];
 }
+interface BackupInfo {
+  fileName: string; path: string; createdAtMs: number; sizeBytes: number;
+}
 
 const emptyProduct = {
   name: '',
@@ -113,6 +116,7 @@ export default function DesktopApp() {
   const [contacts, setContacts] = useState<ContactItem[]>([]);
   const [transactions, setTransactions] = useState<TransactionSnapshot>({ sales: [], purchases: [], repairs: [] });
   const [finance, setFinance] = useState<FinanceSnapshot>({ expenses: [], payments: [] });
+  const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [saleForm, setSaleForm] = useState({ variantId: '', customerId: '', quantity: '1', unitPrice: '0', notes: '' });
   const [purchaseForm, setPurchaseForm] = useState({ variantId: '', supplierId: '', quantity: '1', unitCost: '0', referenceNumber: '', notes: '' });
   const [repairForm, setRepairForm] = useState({ customerId: '', deviceBrand: '', deviceModel: '', problemReported: '', repairPrice: '0', imei: '', serialNumber: '', deviceCondition: '', accessoriesReceived: '', notes: '' });
@@ -181,6 +185,7 @@ export default function DesktopApp() {
       setContacts([]);
       setTransactions({ sales: [], purchases: [], repairs: [] });
       setFinance({ expenses: [], payments: [] });
+      setBackups([]);
       return;
     }
     let active = true;
@@ -190,12 +195,14 @@ export default function DesktopApp() {
       invoke<ContactItem[]>('list_contacts', { token: session.token, kind: 'supplier' }),
       invoke<TransactionSnapshot>('list_transactions', { token: session.token }),
       invoke<FinanceSnapshot>('list_finance', { token: session.token }),
-    ]).then(([result, customers, suppliers, transactionResult, financeResult]) => {
+      invoke<BackupInfo[]>('list_database_backups', { token: session.token }),
+    ]).then(([result, customers, suppliers, transactionResult, financeResult, backupResult]) => {
       if (!active) return;
       setCatalog(result);
       setContacts([...customers, ...suppliers]);
       setTransactions(transactionResult);
       setFinance(financeResult);
+      setBackups(backupResult);
     }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { active = false; };
   }, [session?.token]);
@@ -327,6 +334,39 @@ export default function DesktopApp() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function refreshBackups(token: string) {
+    const result = await invoke<BackupInfo[]>('list_database_backups', { token });
+    setBackups(result);
+  }
+
+  async function handleCreateBackup() {
+    if (!session) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const backup = await invoke<BackupInfo>('create_database_backup', { token: session.token });
+      await refreshBackups(session.token);
+      setNotice(`Backup created: ${backup.fileName} · ${(backup.sizeBytes / 1024 / 1024).toFixed(1)} MB`);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function handleRestoreLatestBackup() {
+    if (!session || !backups.length) return;
+    const confirmed = window.confirm(
+      'Restore the latest DEVICIO backup? Current data will be replaced. A safety copy of the current database will be created first.'
+    );
+    if (!confirmed) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const restored = await invoke<BackupInfo>('restore_latest_database_backup', { token: session.token });
+      await refreshCatalog(session.token);
+      await refreshBackups(session.token);
+      setNotice(`Database restored from ${restored.fileName}. A pre-restore safety copy was retained.`);
+      await refresh();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
   }
 
   async function handleCreateSale(event: FormEvent<HTMLFormElement>) {
@@ -916,6 +956,35 @@ export default function DesktopApp() {
 
           <section className="workspace-section">
             <div className="section-heading">
+              <div><div className="card-kicker">DATA PROTECTION</div><h2>Database backup and restore</h2></div>
+              <span className="count-pill">{backups.length} backup{backups.length === 1 ? '' : 's'}</span>
+            </div>
+            <div className="backup-panel">
+              <div>
+                <h3>Protect your workshop data</h3>
+                <p>Backups are stored locally on this Windows computer. Restoring a backup first creates a separate safety copy of the current database.</p>
+                <small>Backup folder: %APPDATA%\\com.devicio.desktop\\backups</small>
+              </div>
+              <div className="backup-actions">
+                <button type="button" disabled={busy} onClick={handleCreateBackup}>Create backup now</button>
+                <button type="button" className="secondary-button" disabled={busy || backups.length === 0} onClick={handleRestoreLatestBackup}>Restore latest backup</button>
+              </div>
+            </div>
+            <div className="table-wrap">
+              <table className="product-table">
+                <thead><tr><th>Backup file</th><th>Created</th><th>Size</th></tr></thead>
+                <tbody>{backups.map(item => <tr key={item.fileName}>
+                  <td><strong>{item.fileName}</strong></td>
+                  <td>{new Date(item.createdAtMs).toLocaleString()}</td>
+                  <td>{(item.sizeBytes / 1024 / 1024).toFixed(1)} MB</td>
+                </tr>)}</tbody>
+              </table>
+              {backups.length === 0 && <div className="empty-state">No backups created yet. Create your first backup before entering important workshop data.</div>}
+            </div>
+          </section>
+
+          <section className="workspace-section">
+            <div className="section-heading">
               <div><div className="card-kicker">CASH FLOW</div><h2>Payments and expenses</h2></div>
               <span className="count-pill">{finance.payments.length} payments · {finance.expenses.length} expenses</span>
             </div>
@@ -991,9 +1060,10 @@ export default function DesktopApp() {
           <p>
             Local authentication, catalog, customers, suppliers, stock movements,
             sales, purchases, repair orders, payments and expenses now use SQLite.
-            Advanced reports, full backup/restore, attachments and deeper workflow
-            verification remain in progress. The Web Edition and Firebase services
-            remain separate and are not modified by the Desktop runtime.
+            Local database backup and restore are available, including integrity checks
+            and an automatic pre-restore safety copy. Advanced reports, attachments
+            and deeper workflow verification remain in progress. The Web Edition
+            and Firebase services remain separate and are not modified by Desktop.
           </p>
         </div>
       </section>
