@@ -329,6 +329,163 @@ export default function DesktopApp() {
     }
   }
 
+  async function handleCreateSale(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await invoke<{ number: string; total: number }>('confirm_sale', {
+        token: session.token,
+        input: {
+          customerId: saleForm.customerId || null,
+          notes: saleForm.notes,
+          items: [{ variantId: saleForm.variantId, quantity: Number(saleForm.quantity), unitPrice: Number(saleForm.unitPrice) }],
+        },
+      });
+      await refreshCatalog(session.token);
+      setNotice(`Sale ${result.number} confirmed locally. Total: ${result.total.toFixed(2)}`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally { setBusy(false); }
+  }
+
+  async function handleCancelSale(saleId: string) {
+    if (!session || !window.confirm('Cancel this sale and restore its stock?')) return;
+    setBusy(true); setError(null);
+    try {
+      await invoke('cancel_sale', { token: session.token, saleId, reason: 'Cancelled by workshop operator' });
+      await refreshCatalog(session.token);
+      setNotice('Sale cancelled and stock restored.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCreatePurchase(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await invoke<{ number: string; total: number }>('confirm_purchase', {
+        token: session.token,
+        input: {
+          supplierId: purchaseForm.supplierId || null,
+          referenceNumber: purchaseForm.referenceNumber,
+          notes: purchaseForm.notes,
+          items: [{ variantId: purchaseForm.variantId, quantity: Number(purchaseForm.quantity), unitCost: Number(purchaseForm.unitCost) }],
+        },
+      });
+      await refreshCatalog(session.token);
+      setNotice(`Purchase ${result.number} recorded. Total: ${result.total.toFixed(2)}`);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCancelPurchase(purchaseId: string) {
+    if (!session || !window.confirm('Cancel this purchase? It can only be reversed if enough stock remains.')) return;
+    setBusy(true); setError(null);
+    try {
+      await invoke('cancel_purchase', { token: session.token, purchaseId, reason: 'Cancelled by workshop operator' });
+      await refreshCatalog(session.token);
+      setNotice('Purchase cancelled and stock adjusted.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCreateRepair(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await invoke<{ number: string }>('create_repair', {
+        token: session.token,
+        input: {
+          customerId: repairForm.customerId || null,
+          deviceBrand: repairForm.deviceBrand,
+          deviceModel: repairForm.deviceModel,
+          problemReported: repairForm.problemReported,
+          repairPrice: Number(repairForm.repairPrice),
+          imei: repairForm.imei,
+          serialNumber: repairForm.serialNumber,
+          deviceCondition: repairForm.deviceCondition,
+          accessoriesReceived: repairForm.accessoriesReceived,
+          notes: repairForm.notes,
+        },
+      });
+      await refreshCatalog(session.token);
+      setNotice(`Repair ${result.number} opened locally.`);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function handleConsumeRepairPart(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      await invoke('consume_repair_part', {
+        token: session.token,
+        repairId: repairPartForm.repairId,
+        input: { variantId: repairPartForm.variantId, quantity: Number(repairPartForm.quantity) },
+      });
+      await refreshCatalog(session.token);
+      setNotice('Repair part consumed and stock updated.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function handleRepairStatus(repairId: string, statusValue: string) {
+    if (!session) return;
+    setBusy(true); setError(null);
+    try {
+      await invoke('update_repair_status', { token: session.token, repairId, status: statusValue });
+      await refreshCatalog(session.token);
+      setNotice(`Repair status updated to ${statusValue}.`);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCreateExpense(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      await invoke('create_expense', {
+        token: session.token,
+        input: {
+          category: expenseForm.category,
+          description: expenseForm.description,
+          amount: Number(expenseForm.amount),
+          expenseDateMs: new Date(expenseForm.expenseDate).getTime(),
+          notes: expenseForm.notes,
+        },
+      });
+      await refreshCatalog(session.token);
+      setNotice('Expense saved locally.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function handleAddPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      await invoke('add_payment', {
+        token: session.token,
+        input: {
+          entityType: paymentForm.entityType,
+          entityId: paymentForm.entityId,
+          amount: Number(paymentForm.amount),
+          paymentMethod: paymentForm.paymentMethod,
+          notes: paymentForm.notes,
+        },
+      });
+      await refreshCatalog(session.token);
+      setNotice('Payment recorded locally.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  }
+
   async function handleArchive(productId: string) {
     if (!session || !window.confirm('Archive this product and its variants? Historical stock records will be preserved.')) return;
     setBusy(true);
