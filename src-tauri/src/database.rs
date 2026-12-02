@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection};
+use rusqlite::Connection;
 use std::fs;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
@@ -162,4 +162,76 @@ pub fn database_status(app: AppHandle) -> Result<DatabaseStatus, String> {
         pending_operations,
         unresolved_conflicts,
     })
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_creates_version_one_schema() {
+        let connection = Connection::open_in_memory().expect("open in-memory database");
+        migrate(&connection).expect("apply initial migration");
+
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("read schema version");
+        assert_eq!(version, 1);
+
+        for table in [
+            "app_metadata",
+            "cached_documents",
+            "sync_outbox",
+            "sync_conflicts",
+            "sync_log",
+        ] {
+            let exists: i64 = connection
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    [table],
+                    |row| row.get(0),
+                )
+                .expect("query sqlite schema");
+            assert_eq!(exists, 1, "missing table: {table}");
+        }
+    }
+
+    #[test]
+    fn migration_is_idempotent() {
+        let connection = Connection::open_in_memory().expect("open in-memory database");
+        migrate(&connection).expect("first migration");
+        migrate(&connection).expect("second migration");
+
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("read schema version");
+        assert_eq!(version, 1);
+    }
+
+    #[test]
+    fn future_schema_version_is_rejected() {
+        let connection = Connection::open_in_memory().expect("open in-memory database");
+        connection
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .expect("set future schema version");
+
+        let error = migrate(&connection).expect_err("future schema must be rejected");
+        assert!(error.contains("newer than this application supports"));
+    }
+
+    #[test]
+    fn outbox_rejects_duplicate_operation_ids() {
+        let connection = Connection::open_in_memory().expect("open in-memory database");
+        migrate(&connection).expect("apply migration");
+
+        let insert = "INSERT INTO sync_outbox (
+            operation_id, user_id, aggregate_type, aggregate_id,
+            operation_type, payload_json, created_at_ms
+        ) VALUES (?1, 'user-a', 'variant', 'variant-a', 'test', '{}', 1)";
+
+        connection.execute(insert, ["operation-1"]).expect("first insert");
+        let duplicate = connection.execute(insert, ["operation-1"]);
+        assert!(duplicate.is_err(), "duplicate operation ID must fail");
+    }
 }
