@@ -880,3 +880,178 @@ pub fn list_finance(
 
     Ok(FinanceSnapshot { expenses, payments })
 }
+
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaleSummary {
+    pub id: String,
+    pub number: String,
+    pub customer_name: Option<String>,
+    pub status: String,
+    pub total: f64,
+    pub total_cost: f64,
+    pub total_profit: f64,
+    pub paid: f64,
+    pub balance: f64,
+    pub date_ms: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PurchaseSummary {
+    pub id: String,
+    pub number: String,
+    pub supplier_name: Option<String>,
+    pub status: String,
+    pub total: f64,
+    pub paid: f64,
+    pub balance: f64,
+    pub date_ms: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepairSummary {
+    pub id: String,
+    pub number: String,
+    pub customer_name: Option<String>,
+    pub device_brand: String,
+    pub device_model: String,
+    pub problem_reported: String,
+    pub status: String,
+    pub repair_price: f64,
+    pub parts_cost: f64,
+    pub profit: f64,
+    pub paid: f64,
+    pub balance: f64,
+    pub date_ms: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransactionSnapshot {
+    pub sales: Vec<SaleSummary>,
+    pub purchases: Vec<PurchaseSummary>,
+    pub repairs: Vec<RepairSummary>,
+}
+
+#[tauri::command]
+pub fn list_transactions(
+    app: AppHandle,
+    state: State<'_, LocalAuthState>,
+    token: String,
+) -> Result<TransactionSnapshot, String> {
+    let (_, workspace_id) = auth::require_identity(&state, &token)?;
+    let path = database::database_path(&app)?;
+    let connection = database::open_database(&path)?;
+
+    let sales = {
+        let mut statement = connection.prepare(
+            "SELECT s.id, s.sale_number, c.name, s.status, s.total, s.total_cost,
+                    s.total_profit, COALESCE(p.paid, 0), s.sale_date_ms
+             FROM local_sales s
+             LEFT JOIN local_customers c
+                ON c.id = s.customer_id AND c.workspace_id = s.workspace_id
+             LEFT JOIN (
+                SELECT entity_id, SUM(amount) AS paid
+                FROM local_payments
+                WHERE workspace_id = ?1 AND entity_type = 'SALE'
+                GROUP BY entity_id
+             ) p ON p.entity_id = s.id
+             WHERE s.workspace_id = ?1
+             ORDER BY s.sale_date_ms DESC LIMIT 500"
+        ).map_err(|error| error.to_string())?;
+        let rows = statement.query_map([&workspace_id], |row| {
+            let total: f64 = row.get(4)?;
+            let paid: f64 = row.get(7)?;
+            Ok(SaleSummary {
+                id: row.get(0)?,
+                number: row.get(1)?,
+                customer_name: row.get(2)?,
+                status: row.get(3)?,
+                total,
+                total_cost: row.get(5)?,
+                total_profit: row.get(6)?,
+                paid,
+                balance: (total - paid).max(0.0),
+                date_ms: row.get(8)?,
+            })
+        }).map_err(|error| error.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?
+    };
+
+    let purchases = {
+        let mut statement = connection.prepare(
+            "SELECT p.id, p.purchase_number, s.name, p.status, p.total,
+                    COALESCE(pay.paid, 0), p.purchase_date_ms
+             FROM local_purchases p
+             LEFT JOIN local_suppliers s
+                ON s.id = p.supplier_id AND s.workspace_id = p.workspace_id
+             LEFT JOIN (
+                SELECT entity_id, SUM(amount) AS paid
+                FROM local_payments
+                WHERE workspace_id = ?1 AND entity_type = 'PURCHASE'
+                GROUP BY entity_id
+             ) pay ON pay.entity_id = p.id
+             WHERE p.workspace_id = ?1
+             ORDER BY p.purchase_date_ms DESC LIMIT 500"
+        ).map_err(|error| error.to_string())?;
+        let rows = statement.query_map([&workspace_id], |row| {
+            let total: f64 = row.get(4)?;
+            let paid: f64 = row.get(5)?;
+            Ok(PurchaseSummary {
+                id: row.get(0)?,
+                number: row.get(1)?,
+                supplier_name: row.get(2)?,
+                status: row.get(3)?,
+                total,
+                paid,
+                balance: (total - paid).max(0.0),
+                date_ms: row.get(6)?,
+            })
+        }).map_err(|error| error.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?
+    };
+
+    let repairs = {
+        let mut statement = connection.prepare(
+            "SELECT r.id, r.repair_number, c.name, r.device_brand, r.device_model,
+                    r.problem_reported, r.status, r.repair_price, r.parts_cost, r.profit,
+                    COALESCE(pay.paid, 0), r.created_at_ms
+             FROM local_repairs r
+             LEFT JOIN local_customers c
+                ON c.id = r.customer_id AND c.workspace_id = r.workspace_id
+             LEFT JOIN (
+                SELECT entity_id, SUM(amount) AS paid
+                FROM local_payments
+                WHERE workspace_id = ?1 AND entity_type = 'REPAIR'
+                GROUP BY entity_id
+             ) pay ON pay.entity_id = r.id
+             WHERE r.workspace_id = ?1
+             ORDER BY r.created_at_ms DESC LIMIT 500"
+        ).map_err(|error| error.to_string())?;
+        let rows = statement.query_map([&workspace_id], |row| {
+            let repair_price: f64 = row.get(7)?;
+            let paid: f64 = row.get(10)?;
+            Ok(RepairSummary {
+                id: row.get(0)?,
+                number: row.get(1)?,
+                customer_name: row.get(2)?,
+                device_brand: row.get(3)?,
+                device_model: row.get(4)?,
+                problem_reported: row.get(5)?,
+                status: row.get(6)?,
+                repair_price,
+                parts_cost: row.get(8)?,
+                profit: row.get(9)?,
+                paid,
+                balance: (repair_price - paid).max(0.0),
+                date_ms: row.get(11)?,
+            })
+        }).map_err(|error| error.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?
+    };
+
+    Ok(TransactionSnapshot { sales, purchases, repairs })
+}
