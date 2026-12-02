@@ -88,7 +88,7 @@ fn validate_customer(
     customer_id: &Option<String>,
 ) -> Result<(), String> {
     if let Some(id) = customer_id.as_ref().filter(|value| !value.trim().is_empty()) {
-        let exists: i64 = tx.query_row(
+        let exists: i64 = connection.query_row(
             "SELECT COUNT(*) FROM local_customers WHERE id = ?1 AND workspace_id = ?2 AND active = 1",
             params![id, workspace_id],
             |row| row.get(0),
@@ -349,7 +349,7 @@ pub fn confirm_purchase(
     let mut connection = database::open_database(&path)?;
     let tx = connection.transaction().map_err(|error| error.to_string())?;
     if let Some(supplier_id) = input.supplier_id.as_ref().filter(|value| !value.trim().is_empty()) {
-        let exists: i64 = connection.query_row(
+        let exists: i64 = tx.query_row(
             "SELECT COUNT(*) FROM local_suppliers WHERE id = ?1 AND workspace_id = ?2 AND active = 1",
             params![supplier_id, workspace_id],
             |row| row.get(0),
