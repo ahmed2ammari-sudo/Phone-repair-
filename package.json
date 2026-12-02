@@ -13,7 +13,7 @@
     "build:desktop": "vite build --config vite.config.desktop.ts",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
-    "verify:desktop-bundle": "node scripts/verify-desktop-bundle.mjs"
+    "verify:desktop-bundle": "node verify-desktop-bundle.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
