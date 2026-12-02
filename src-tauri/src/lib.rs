@@ -7,7 +7,7 @@ pub fn run() {
             database::initialize(&app.handle()).map_err(std::io::Error::other)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![database::database_status])
+        .invoke_handler(tauri::generate_handler![database::database_status, database::cache_replace_collection, database::cache_read_collection])
         .run(tauri::generate_context!())
         .expect("error while running DEVICIO");
 }
