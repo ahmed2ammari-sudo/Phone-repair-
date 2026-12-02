@@ -337,7 +337,7 @@ pub fn confirm_purchase(
     input: PurchaseInput,
 ) -> Result<TransactionResult, String> {
     let (user_id, workspace_id) = auth::require_identity(&state, &token)?;
-    validate_unique_lines(&input.items, |item| item.variant_id.as_str())?;
+    validate_unique_lines(input.items.iter().map(|item| item.variant_id.as_str()), input.items.len())?;
     for item in &input.items {
         if !item.quantity.is_finite() || item.quantity <= 0.0 {
             return Err("Purchase quantities must be greater than zero".into());
@@ -507,12 +507,11 @@ pub fn create_repair(
     valid_nonnegative("Repair price", input.repair_price)?;
     let path = database::database_path(&app)?;
     let mut connection = database::open_database(&path)?;
-    validate_customer(&connection, &workspace_id, &input.customer_id)?;
-
     let id = new_id();
     let timestamp = now_ms()?;
     let number = format!("REP-{timestamp}-{}", &id[..6]);
     let tx = connection.transaction().map_err(|error| error.to_string())?;
+    validate_customer(&tx, &workspace_id, &input.customer_id)?;
     tx.execute(
         "INSERT INTO local_repairs
          (id, workspace_id, repair_number, customer_id, device_brand, device_model,
