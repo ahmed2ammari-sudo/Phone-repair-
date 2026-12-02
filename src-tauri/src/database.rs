@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 pub(crate) fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
     let mut dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -152,6 +152,120 @@ fn migrate(connection: &Connection) -> Result<(), String> {
         tx.commit().map_err(|e| e.to_string())?;
     }
 
+
+    if current_version < 4 {
+        let tx = connection.unchecked_transaction().map_err(|e| e.to_string())?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS local_references (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                reference_type TEXT NOT NULL CHECK (reference_type IN ('category', 'brand', 'quality', 'technology')),
+                name TEXT NOT NULL COLLATE NOCASE,
+                active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                UNIQUE (workspace_id, reference_type, name),
+                UNIQUE (id, workspace_id),
+                FOREIGN KEY (workspace_id) REFERENCES workspaces(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS local_products (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                product_type TEXT NOT NULL CHECK (product_type IN ('SPARE_PART', 'ACCESSORY')),
+                category_id TEXT,
+                brand_id TEXT,
+                description TEXT NOT NULL DEFAULT '',
+                image_path TEXT NOT NULL DEFAULT '',
+                active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                UNIQUE (id, workspace_id),
+                FOREIGN KEY (workspace_id) REFERENCES workspaces(id),
+                FOREIGN KEY (category_id, workspace_id) REFERENCES local_references(id, workspace_id),
+                FOREIGN KEY (brand_id, workspace_id) REFERENCES local_references(id, workspace_id)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_local_products_workspace
+                ON local_products(workspace_id, active, name);
+
+            CREATE TABLE IF NOT EXISTS local_product_variants (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                product_id TEXT NOT NULL,
+                sku TEXT NOT NULL COLLATE NOCASE,
+                quality_id TEXT,
+                technology_id TEXT,
+                purchase_price REAL NOT NULL DEFAULT 0 CHECK (purchase_price >= 0),
+                selling_price REAL NOT NULL DEFAULT 0 CHECK (selling_price >= 0),
+                average_cost REAL NOT NULL DEFAULT 0 CHECK (average_cost >= 0),
+                current_stock REAL NOT NULL DEFAULT 0 CHECK (current_stock >= 0),
+                minimum_stock REAL NOT NULL DEFAULT 0 CHECK (minimum_stock >= 0),
+                active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                UNIQUE (workspace_id, sku),
+                UNIQUE (id, workspace_id),
+                FOREIGN KEY (product_id, workspace_id) REFERENCES local_products(id, workspace_id),
+                FOREIGN KEY (quality_id, workspace_id) REFERENCES local_references(id, workspace_id),
+                FOREIGN KEY (technology_id, workspace_id) REFERENCES local_references(id, workspace_id)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_local_variants_product
+                ON local_product_variants(workspace_id, product_id, active);
+
+            CREATE TABLE IF NOT EXISTS local_suppliers (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                phone TEXT NOT NULL DEFAULT '',
+                email TEXT NOT NULL DEFAULT '',
+                address TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                FOREIGN KEY (workspace_id) REFERENCES workspaces(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS local_customers (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                phone TEXT NOT NULL DEFAULT '',
+                email TEXT NOT NULL DEFAULT '',
+                address TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                FOREIGN KEY (workspace_id) REFERENCES workspaces(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS local_stock_movements (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                variant_id TEXT NOT NULL,
+                movement_type TEXT NOT NULL CHECK (movement_type IN ('PURCHASE', 'SALE', 'REPAIR_USE', 'ADJUSTMENT', 'RETURN')),
+                quantity_delta REAL NOT NULL CHECK (quantity_delta <> 0),
+                unit_cost REAL NOT NULL DEFAULT 0 CHECK (unit_cost >= 0),
+                reference_id TEXT,
+                note TEXT NOT NULL DEFAULT '',
+                created_by TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                FOREIGN KEY (variant_id, workspace_id) REFERENCES local_product_variants(id, workspace_id),
+                FOREIGN KEY (workspace_id) REFERENCES workspaces(id)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_local_stock_movements_variant
+                ON local_stock_movements(workspace_id, variant_id, created_at_ms);
+
+            PRAGMA user_version = 4;"
+        ).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+
     Ok(())
 }
 
@@ -212,14 +326,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_creates_version_three_schema() {
+    fn migration_creates_version_four_schema() {
         let connection = Connection::open_in_memory().expect("open in-memory database");
         migrate(&connection).expect("apply initial migration");
 
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read schema version");
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
 
         for table in [
             "app_metadata",
@@ -229,6 +343,12 @@ mod tests {
             "sync_log",
             "local_users",
             "workspaces",
+            "local_references",
+            "local_products",
+            "local_product_variants",
+            "local_suppliers",
+            "local_customers",
+            "local_stock_movements",
         ] {
             let exists: i64 = connection
                 .query_row(
