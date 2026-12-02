@@ -76,3 +76,7 @@ h2{margin:7px 0 0;font-family:Segoe UI, Arial, sans-serif;font-size:22px}
 .success-message{max-width:100%;margin:18px 0 0;border:1px solid #1f5b4a;border-radius:10px;background:#102b27;padding:12px;color:#86efac;font-size:12px}
 @media(max-width:900px){.catalog-grid{grid-template-columns:1fr}.form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.workspace-section{padding:16px}.form-grid{grid-template-columns:1fr}.session-heading{align-items:flex-start;flex-direction:column}.section-heading{align-items:flex-start}}
+
+.transaction-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px;align-items:start}
+.status-select{max-width:150px;border:1px solid #35465f;border-radius:7px;background:#0b1423;color:#dbeafe;padding:7px;font:inherit;font-size:10px}
+@media(max-width:900px){.transaction-columns{grid-template-columns:1fr}}
