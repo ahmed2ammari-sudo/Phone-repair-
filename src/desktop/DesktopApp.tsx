@@ -989,11 +989,11 @@ export default function DesktopApp() {
         <div>
           <h3>Offline migration in progress</h3>
           <p>
-            Local authentication, references, products, variants, opening stock,
-            archiving and audit records now use SQLite. Sales, purchases, repairs,
-            customers, supplier workflows, expenses, reports and backup/restore
-            still need their dedicated local repositories and screens.
-            The Web Edition and Firebase services remain separate.
+            Local authentication, catalog, customers, suppliers, stock movements,
+            sales, purchases, repair orders, payments and expenses now use SQLite.
+            Advanced reports, full backup/restore, attachments and deeper workflow
+            verification remain in progress. The Web Edition and Firebase services
+            remain separate and are not modified by the Desktop runtime.
           </p>
         </div>
       </section>
