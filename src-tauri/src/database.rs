@@ -250,7 +250,7 @@ mod tests {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read schema version");
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
     }
 
     #[test]
@@ -410,27 +410,39 @@ mod tests {
     }
 
     #[test]
-    fn workspace_is_created_for_existing_local_admin() {
+    fn version_two_users_receive_a_workspace_during_upgrade() {
         let connection = Connection::open_in_memory().expect("open in-memory database");
-        migrate(&connection).expect("apply schema");
+        connection.execute_batch(
+            "CREATE TABLE local_users (
+                id TEXT PRIMARY KEY NOT NULL,
+                username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                display_name TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('admin', 'technician')),
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            INSERT INTO local_users
+                (id, username, display_name, password_hash, role, is_active, created_at_ms, updated_at_ms)
+                VALUES ('admin-1', 'admin', 'Workshop Admin', 'hash', 'admin', 1, 10, 10);
+            PRAGMA user_version = 2;"
+        ).expect("create version two database");
 
-        connection.execute(
-            "INSERT INTO workspaces (id, name, created_at_ms) VALUES ('workspace-1', 'Workshop', 1)",
-            [],
-        ).expect("create workspace");
-        connection.execute(
-            "INSERT INTO local_users
-             (id, username, display_name, password_hash, role, is_active, created_at_ms, updated_at_ms, workspace_id)
-             VALUES ('admin-1', 'admin', 'Admin', 'hash', 'admin', 1, 1, 1, 'workspace-1')",
-            [],
-        ).expect("insert workspace admin");
-
+        migrate(&connection).expect("upgrade version two database");
         let workspace: String = connection.query_row(
             "SELECT workspace_id FROM local_users WHERE id = 'admin-1'",
             [],
             |row| row.get(0),
-        ).expect("read workspace");
-        assert_eq!(workspace, "workspace-1");
+        ).expect("read assigned workspace");
+        assert_eq!(workspace, "admin-1");
+
+        let workspace_name: String = connection.query_row(
+            "SELECT name FROM workspaces WHERE id = ?1",
+            [&workspace],
+            |row| row.get(0),
+        ).expect("read workspace name");
+        assert_eq!(workspace_name, "Workshop Admin");
     }
 
 }
