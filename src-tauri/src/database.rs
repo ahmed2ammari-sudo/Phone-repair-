@@ -296,6 +296,7 @@ const ALLOWED_CACHE_COLLECTIONS: &[&str] = &[
     "technologies",
     "deviceModels",
     "suppliers",
+    "users",
 ];
 
 fn validate_cache_scope(user_id: &str, collection_name: &str) -> Result<(), String> {
@@ -347,7 +348,7 @@ pub fn cache_replace_collection(
         if document.document_id.trim().is_empty() {
             return Err("Cached document IDs must not be empty".to_string());
         }
-        let payload_user_id = document.payload.get("userId").and_then(|v| v.as_str());
+        let payload_user_id = document.payload.get("userId").or_else(|| document.payload.get("uid")).and_then(|v| v.as_str());
         if payload_user_id != Some(user_id.as_str()) {
             return Err("Cached document userId does not match the cache owner".to_string());
         }
