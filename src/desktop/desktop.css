@@ -30,3 +30,17 @@ h2{margin:7px 0 0;font-family:Segoe UI, Arial, sans-serif;font-size:22px}
 .notice p{margin:0;color:#b8aa90;font-size:12px;line-height:1.75}
 .footer{display:flex;justify-content:space-between;gap:12px;margin-top:46px;color:#65758d;font-size:9px;letter-spacing:.13em}
 @media(max-width:650px){.desktop-shell{padding:22px 18px}.hero{padding:55px 0 32px}.metrics{grid-template-columns:1fr}.footer{flex-direction:column}.edition-pill{font-size:8px}}
+
+.auth-card{margin-top:20px;border:1px solid #2b3a51;border-radius:18px;background:#121e31;padding:26px;max-width:640px}
+.auth-card h2{margin:9px 0;font-size:23px}
+.auth-copy{color:#9aaac1;font-size:13px;line-height:1.7}
+.auth-form{display:grid;gap:15px;margin-top:22px}
+.auth-form label{display:grid;gap:7px;color:#c8d5e7;font-size:12px;font-weight:600}
+.auth-form input{width:100%;border:1px solid #35465f;border-radius:9px;background:#0b1423;color:#f1f5f9;padding:12px 13px;font:inherit;outline:none}
+.auth-form input:focus{border-color:#60a5fa;box-shadow:0 0 0 3px #2563eb25}
+.auth-form button,.secondary-button{border:0;border-radius:9px;background:#2563eb;color:#fff;padding:12px 16px;font:inherit;font-weight:700;cursor:pointer}
+.auth-form button:disabled,.secondary-button:disabled{opacity:.55;cursor:not-allowed}
+.password-hint{margin:0;color:#91a1b8;font-size:11px}
+.signed-in{border-color:#1e5a4d}
+.secondary-button{margin-top:14px;background:#26364d}
+.global-error{max-width:640px;border:1px solid #743447;border-radius:10px;background:#311a25;padding:12px}
