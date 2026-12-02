@@ -25,7 +25,7 @@ import Reports from './pages/Reports';
 import Settings from './pages/Settings';
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { user, profile, loading } = useAuthStore();
+  const { user, profile, loading, profileError } = useAuthStore();
   const location = useLocation();
 
   if (loading) {
@@ -44,7 +44,18 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
     return <Navigate to="/verify-email" replace />;
   }
 
-  if (profile && !profile.onboardingCompleted) {
+  if (profileError || !profile) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-slate-50">
+        <div className="max-w-md text-center">
+          <h1 className="text-lg font-semibold text-slate-900">Unable to verify your account profile</h1>
+          <p className="mt-2 text-sm text-slate-600">Connect to the internet and try again. Access remains restricted until your profile is verified.</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!profile.onboardingCompleted) {
     return <Navigate to="/onboarding" replace />;
   }
 
@@ -52,11 +63,12 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
-  const { setUser, setProfile, setLoading } = useAuthStore();
+  const { setUser, setProfile, setLoading, setProfileError } = useAuthStore();
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setUser(user);
+      setProfileError(false);
       
       if (user) {
         useInventoryStore.getState().initialize(user.uid);
@@ -73,30 +85,30 @@ export default function App() {
             userProfile = await getUserProfile(user.uid);
           }
           
-          setProfile(userProfile || {
-            uid: user.uid,
-            email: user.email,
-            onboardingCompleted: true,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          } as any);
+          if (!userProfile) {
+            throw new Error('The user profile could not be created or verified.');
+          }
+          setProfile(userProfile);
+          setProfileError(false);
         } catch (error: any) {
           console.warn("Notice loading profile (using session profile):", error?.message || error);
           // A failed profile read is not proof that onboarding is complete.
           // Keep the profile unresolved and surface the error rather than bypassing onboarding.
           setProfile(null);
+          setProfileError(true);
           console.error('Unable to load the user profile; access remains restricted until it can be verified.', error);
         }
       } else {
         useInventoryStore.getState().clear();
         setProfile(null);
+        setProfileError(false);
       }
       
       setLoading(false);
     });
 
     return () => unsubscribe();
-  }, [setUser, setProfile, setLoading]);
+  }, [setUser, setProfile, setLoading, setProfileError]);
 
   return (
     <BrowserRouter>
