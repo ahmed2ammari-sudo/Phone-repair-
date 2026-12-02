@@ -365,6 +365,7 @@ mod tests {
             "local_customers",
             "local_stock_movements",
             "local_audit_logs",
+            "local_audit_logs",
         ] {
             let exists: i64 = connection
                 .query_row(
@@ -386,7 +387,7 @@ mod tests {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read schema version");
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
     }
 
     #[test]
@@ -515,7 +516,7 @@ mod tests {
 
         migrate(&connection).expect("upgrade to latest schema");
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).expect("read version");
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
 
         let preserved: String = connection.query_row(
             "SELECT payload_json FROM cached_documents WHERE document_id = 'product-1'",
