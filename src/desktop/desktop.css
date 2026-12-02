@@ -1,11 +1,11 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+/* Bundled/system fonts only: the Desktop Edition must render without network access. */
 
-:root{font-family:'DM Sans',Segoe UI, sans-serif;color:#e8eef8;background:#0b1220;font-synthesis:none;text-rendering:optimizeLegibility}
+:root{font-family:Segoe UI, Arial, sans-serif;color:#e8eef8;background:#0b1220;font-synthesis:none;text-rendering:optimizeLegibility}
 *{box-sizing:border-box}
 body{margin:0;min-width:320px;min-height:100vh}
 .desktop-shell{max-width:1120px;margin:0 auto;padding:34px 42px 26px}
 .topbar{display:flex;align-items:center;gap:14px;border-bottom:1px solid #243147;padding-bottom:24px}
-.brand-mark{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#1d4ed8;color:white;font-family:'Space Grotesk',sans-serif;font-size:24px;font-weight:700}
+.brand-mark{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#1d4ed8;color:white;font-family:Segoe UI, Arial, sans-serif;font-size:24px;font-weight:700}
 .brand-name{font-family:'Space Grotesk',sans-serif;font-size:17px;font-weight:700;letter-spacing:.12em}
 .brand-subtitle{margin-top:3px;color:#8190a8;font-size:10px;letter-spacing:.16em}
 .edition-pill{margin-left:auto;border:1px solid #31425c;border-radius:999px;padding:8px 12px;color:#a9bbd5;font-size:10px;letter-spacing:.12em}
