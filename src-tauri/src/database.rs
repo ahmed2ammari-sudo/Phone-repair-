@@ -221,6 +221,56 @@ mod tests {
     }
 
     #[test]
+    fn cache_is_partitioned_by_user_and_document_key() {
+        let connection = Connection::open_in_memory().expect("open in-memory database");
+        migrate(&connection).expect("apply migration");
+
+        let insert = "INSERT INTO cached_documents (
+            user_id, collection_name, document_id, payload_json, local_updated_at_ms
+        ) VALUES (?1, 'productVariants', 'variant-1', '{}', 1)";
+        connection.execute(insert, ["user-a"]).expect("insert user a cache");
+        connection.execute(insert, ["user-b"]).expect("insert user b cache");
+
+        let count: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM cached_documents WHERE document_id = 'variant-1'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count cached docs");
+        assert_eq!(count, 2, "same document id must be isolated per user");
+    }
+
+    #[test]
+    fn cache_rejects_invalid_json_payload() {
+        let connection = Connection::open_in_memory().expect("open in-memory database");
+        migrate(&connection).expect("apply migration");
+
+        let result = connection.execute(
+            "INSERT INTO cached_documents (
+                user_id, collection_name, document_id, payload_json, local_updated_at_ms
+            ) VALUES ('user-a', 'products', 'product-1', '{invalid-json', 1)",
+            [],
+        );
+        assert!(result.is_err(), "invalid JSON must be rejected");
+    }
+
+    #[test]
+    fn outbox_rejects_unknown_status() {
+        let connection = Connection::open_in_memory().expect("open in-memory database");
+        migrate(&connection).expect("apply migration");
+
+        let result = connection.execute(
+            "INSERT INTO sync_outbox (
+                operation_id, user_id, aggregate_type, aggregate_id,
+                operation_type, payload_json, status, created_at_ms
+            ) VALUES ('operation-1', 'user-a', 'variant', 'variant-a', 'test', '{}', 'unknown', 1)",
+            [],
+        );
+        assert!(result.is_err(), "unknown outbox states must be rejected");
+    }
+
+    #[test]
     fn outbox_rejects_duplicate_operation_ids() {
         let connection = Connection::open_in_memory().expect("open in-memory database");
         migrate(&connection).expect("apply migration");
