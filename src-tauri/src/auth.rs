@@ -19,6 +19,7 @@ pub struct LocalAuthState {
 #[derive(Clone)]
 pub(crate) struct SessionUser {
     pub(crate) user_id: String,
+    pub(crate) workspace_id: String,
     username: String,
     display_name: String,
     role: String,
@@ -36,6 +37,7 @@ pub struct AuthStatus {
 pub struct LocalSession {
     token: String,
     user_id: String,
+    workspace_id: String,
     username: String,
     display_name: String,
     role: String,
@@ -63,6 +65,7 @@ fn create_session(
     Ok(LocalSession {
         token,
         user_id: user.user_id,
+        workspace_id: user.workspace_id,
         username: user.username,
         display_name: user.display_name,
         role: user.role,
@@ -82,6 +85,17 @@ pub(crate) fn require_user(
         return Err("The active session does not own the requested data".to_string());
     }
     Ok(())
+}
+
+pub(crate) fn require_workspace(
+    state: &State<'_, LocalAuthState>,
+    token: &str,
+) -> Result<String, String> {
+    let sessions = state.sessions.lock()
+        .map_err(|_| "Authentication state is unavailable".to_string())?;
+    let session = sessions.get(token)
+        .ok_or_else(|| "A valid local login is required".to_string())?;
+    Ok(session.workspace_id.clone())
 }
 
 #[tauri::command]
@@ -149,9 +163,14 @@ pub fn create_first_admin(
     let user_id = random_id.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
 
     tx.execute(
+        "INSERT INTO workspaces (id, name, created_at_ms) VALUES (?1, ?2, ?3)",
+        rusqlite::params![user_id, display_name, timestamp],
+    ).map_err(|error| error.to_string())?;
+
+    tx.execute(
         "INSERT INTO local_users
-         (id, username, display_name, password_hash, role, is_active, created_at_ms, updated_at_ms)
-         VALUES (?1, ?2, ?3, ?4, 'admin', 1, ?5, ?5)",
+         (id, username, display_name, password_hash, role, is_active, created_at_ms, updated_at_ms, workspace_id)
+         VALUES (?1, ?2, ?3, ?4, 'admin', 1, ?5, ?5, ?1)",
         rusqlite::params![user_id, username, display_name, password_hash, timestamp],
     ).map_err(|error| {
         if error.to_string().contains("UNIQUE") {
@@ -163,7 +182,8 @@ pub fn create_first_admin(
     tx.commit().map_err(|error| error.to_string())?;
 
     create_session(&state, SessionUser {
-        user_id,
+        user_id: user_id.clone(),
+        workspace_id: user_id,
         username,
         display_name: display_name.to_string(),
         role: "admin".to_string(),
@@ -180,7 +200,7 @@ pub fn login_local(
     let path = database::database_path(&app)?;
     let connection = database::open_database(&path)?;
     let user = connection.query_row(
-        "SELECT id, username, display_name, password_hash, role
+        "SELECT id, workspace_id, username, display_name, password_hash, role
          FROM local_users WHERE username = ?1 AND is_active = 1",
         [username.trim()],
         |row| Ok((
@@ -189,10 +209,11 @@ pub fn login_local(
             row.get::<_, String>(2)?,
             row.get::<_, String>(3)?,
             row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
         )),
     ).optional().map_err(|error| error.to_string())?;
 
-    let Some((user_id, username, display_name, stored_hash, role)) = user else {
+    let Some((user_id, workspace_id, username, display_name, stored_hash, role)) = user else {
         return Err("Invalid username or password".into());
     };
 
@@ -204,6 +225,7 @@ pub fn login_local(
 
     create_session(&state, SessionUser {
         user_id,
+        workspace_id,
         username,
         display_name,
         role,
@@ -248,6 +270,7 @@ mod tests {
         let state = LocalAuthState::default();
         let user = SessionUser {
             user_id: "local-user-1".to_string(),
+            workspace_id: "workspace-1".to_string(),
             username: "admin".to_string(),
             display_name: "Local Admin".to_string(),
             role: "admin".to_string(),
