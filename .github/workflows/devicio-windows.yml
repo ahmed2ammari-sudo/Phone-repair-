@@ -57,3 +57,6 @@ jobs:
 
       - name: Build Tauri application (skip installer bundling)
         run: npm run desktop:build -- --no-bundle
+
+      - name: Verify Desktop bundle excludes Firebase and cloud endpoints
+        run: npm run verify:desktop-bundle
