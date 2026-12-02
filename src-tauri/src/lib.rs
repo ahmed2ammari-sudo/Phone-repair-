@@ -1,6 +1,7 @@
 mod auth;
 mod catalog;
 mod database;
+mod transactions;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -25,7 +26,14 @@ pub fn run() {
             catalog::list_active_suppliers,
             catalog::list_contacts,
             catalog::create_contact,
-            catalog::archive_contact
+            catalog::archive_contact,
+            transactions::confirm_sale,
+            transactions::cancel_sale,
+            transactions::confirm_purchase,
+            transactions::cancel_purchase,
+            transactions::create_repair,
+            transactions::consume_repair_part,
+            transactions::update_repair_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running DEVICIO");
