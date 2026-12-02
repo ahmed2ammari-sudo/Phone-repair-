@@ -82,13 +82,10 @@ export default function App() {
           } as any);
         } catch (error: any) {
           console.warn("Notice loading profile (using session profile):", error?.message || error);
-          setProfile({
-            uid: user.uid,
-            email: user.email,
-            onboardingCompleted: true,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          } as any);
+          // A failed profile read is not proof that onboarding is complete.
+          // Keep the profile unresolved and surface the error rather than bypassing onboarding.
+          setProfile(null);
+          console.error('Unable to load the user profile; access remains restricted until it can be verified.', error);
         }
       } else {
         useInventoryStore.getState().clear();
