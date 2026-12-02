@@ -933,3 +933,171 @@ pub fn cache_read_collection(
 
 
 }
+
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupInfo {
+    pub file_name: String,
+    pub path: String,
+    pub created_at_ms: i64,
+    pub size_bytes: u64,
+}
+
+fn backup_directory(app: &AppHandle) -> Result<PathBuf, String> {
+    let mut directory = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    directory.push("backups");
+    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    Ok(directory)
+}
+
+fn timestamp_ms() -> Result<i64, String> {
+    Ok(std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_millis() as i64)
+}
+
+fn backup_to_file(source_path: &PathBuf, destination_path: &PathBuf) -> Result<(), String> {
+    use rusqlite::backup::Backup;
+    use std::time::Duration;
+
+    let source = Connection::open(source_path).map_err(|error| error.to_string())?;
+    let mut destination = Connection::open(destination_path).map_err(|error| error.to_string())?;
+    {
+        let backup = Backup::new(&source, &mut destination).map_err(|error| error.to_string())?;
+        backup.run_to_completion(64, Duration::from_millis(50), None)
+            .map_err(|error| error.to_string())?;
+    }
+    let integrity: String = destination.query_row(
+        "PRAGMA integrity_check",
+        [],
+        |row| row.get(0),
+    ).map_err(|error| error.to_string())?;
+    if integrity != "ok" {
+        return Err(format!("SQLite backup integrity check failed: {}", integrity));
+    }
+    Ok(())
+}
+
+fn create_backup_file(app: &AppHandle, prefix: &str) -> Result<BackupInfo, String> {
+    let source_path = database_path(app)?;
+    let directory = backup_directory(app)?;
+    let created_at_ms = timestamp_ms()?;
+    let file_name = format!("{}-{}.sqlite3", prefix, created_at_ms);
+    let destination_path = directory.join(&file_name);
+    let temporary_path = directory.join(format!(".{}.tmp", file_name));
+
+    if temporary_path.exists() {
+        fs::remove_file(&temporary_path).map_err(|error| error.to_string())?;
+    }
+    backup_to_file(&source_path, &temporary_path)?;
+    fs::rename(&temporary_path, &destination_path).map_err(|error| error.to_string())?;
+
+    let metadata = fs::metadata(&destination_path).map_err(|error| error.to_string())?;
+    Ok(BackupInfo {
+        file_name,
+        path: destination_path.to_string_lossy().into_owned(),
+        created_at_ms,
+        size_bytes: metadata.len(),
+    })
+}
+
+#[tauri::command]
+pub fn create_database_backup(
+    app: AppHandle,
+    state: tauri::State<'_, crate::auth::LocalAuthState>,
+    token: String,
+) -> Result<BackupInfo, String> {
+    crate::auth::require_identity(&state, &token)?;
+    create_backup_file(&app, "devicio-backup")
+}
+
+#[tauri::command]
+pub fn list_database_backups(
+    app: AppHandle,
+    state: tauri::State<'_, crate::auth::LocalAuthState>,
+    token: String,
+) -> Result<Vec<BackupInfo>, String> {
+    crate::auth::require_identity(&state, &token)?;
+    let directory = backup_directory(&app)?;
+    let mut backups = Vec::new();
+
+    for entry in fs::read_dir(&directory).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        let file_name = match path.file_name().and_then(|name| name.to_str()) {
+            Some(name) if name.starts_with("devicio-backup-") && name.ends_with(".sqlite3") => name.to_string(),
+            _ => continue,
+        };
+        let metadata = entry.metadata().map_err(|error| error.to_string())?;
+        let created_at_ms = metadata.modified().ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_millis() as i64)
+            .unwrap_or(0);
+        backups.push(BackupInfo {
+            file_name,
+            path: path.to_string_lossy().into_owned(),
+            created_at_ms,
+            size_bytes: metadata.len(),
+        });
+    }
+
+    backups.sort_by(|left, right| right.created_at_ms.cmp(&left.created_at_ms));
+    Ok(backups)
+}
+
+#[tauri::command]
+pub fn restore_latest_database_backup(
+    app: AppHandle,
+    state: tauri::State<'_, crate::auth::LocalAuthState>,
+    token: String,
+) -> Result<BackupInfo, String> {
+    use rusqlite::backup::Backup;
+    use std::time::Duration;
+
+    let (_, workspace_id) = crate::auth::require_identity(&state, &token)?;
+    let backups = list_database_backups(app.clone(), state, token)?;
+    let latest = backups.into_iter().next()
+        .ok_or_else(|| "No DEVICIO backup is available to restore".to_string())?;
+    let backup_path = PathBuf::from(&latest.path);
+    let source = Connection::open(&backup_path).map_err(|error| error.to_string())?;
+
+    let integrity: String = source.query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    if integrity != "ok" {
+        return Err(format!("Backup integrity check failed: {}", integrity));
+    }
+    let backup_schema: i64 = source.pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    if backup_schema > SCHEMA_VERSION || backup_schema < 1 {
+        return Err("The selected backup uses an unsupported database schema".to_string());
+    }
+    let backup_workspace: String = source.query_row(
+        "SELECT workspace_id FROM local_users WHERE id = (
+            SELECT id FROM local_users WHERE workspace_id = ?1 AND is_active = 1 ORDER BY created_at_ms LIMIT 1
+         )",
+        [&workspace_id],
+        |row| row.get(0),
+    ).map_err(|error| error.to_string())?;
+
+    if backup_workspace != workspace_id {
+        return Err("This backup belongs to a different workshop account".to_string());
+    }
+
+    let safety_copy = create_backup_file(&app, "devicio-pre-restore")?;
+    let destination_path = database_path(&app)?;
+    let mut destination = Connection::open(&destination_path).map_err(|error| error.to_string())?;
+    {
+        let backup = Backup::new(&source, &mut destination).map_err(|error| error.to_string())?;
+        backup.run_to_completion(64, Duration::from_millis(50), None)
+            .map_err(|error| error.to_string())?;
+    }
+    let restored_integrity: String = destination.query_row(
+        "PRAGMA integrity_check", [], |row| row.get(0)
+    ).map_err(|error| error.to_string())?;
+    if restored_integrity != "ok" {
+        return Err(format!("Restored database integrity check failed. Safety copy: {}", safety_copy.path));
+    }
+    Ok(latest)
+}
