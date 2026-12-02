@@ -27,10 +27,10 @@ export function isDesktopRuntime(): boolean {
  * Persist a server-confirmed Firestore snapshot into the desktop cache.
  * Browser builds deliberately do nothing.
  */
-export async function persistDesktopCollection(
+export async function persistDesktopCollection<T extends { id: string }>(
   userId: string,
   collectionName: string,
-  documents: Array<{ id: string; [key: string]: unknown }>,
+  documents: T[],
 ): Promise<void> {
   if (!isTauri()) return;
   if (!ALLOWED_COLLECTIONS.has(collectionName)) {
@@ -41,10 +41,12 @@ export async function persistDesktopCollection(
   await invoke('cache_replace_collection', {
     userId,
     collectionName,
-    documents: documents.map(({ id, ...payload }) => ({
-      documentId: id,
-      payload,
-    })),
+    documents: documents.map(document => {
+      const payload = Object.fromEntries(
+        Object.entries(document).filter(([key]) => key !== 'id'),
+      );
+      return { documentId: document.id, payload };
+    }),
     serverUpdatedAtMs: Date.now(),
   });
 }
