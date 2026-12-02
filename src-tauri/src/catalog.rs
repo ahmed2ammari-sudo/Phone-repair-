@@ -383,3 +383,155 @@ pub fn list_active_suppliers(
     }).map_err(|error| error.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
 }
+
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateContactInput {
+    pub name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub address: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactItem {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub phone: String,
+    pub email: String,
+    pub address: String,
+    pub notes: String,
+    pub active: bool,
+}
+
+fn contact_table(kind: &str) -> Result<&'static str, String> {
+    match kind {
+        "customer" => Ok("local_customers"),
+        "supplier" => Ok("local_suppliers"),
+        _ => Err("Contact type must be customer or supplier".into()),
+    }
+}
+
+#[tauri::command]
+pub fn list_contacts(
+    app: AppHandle,
+    state: State<'_, LocalAuthState>,
+    token: String,
+    kind: String,
+) -> Result<Vec<ContactItem>, String> {
+    let (_, workspace_id) = auth::require_identity(&state, &token)?;
+    let table = contact_table(&kind)?;
+    let path = database::database_path(&app)?;
+    let connection = database::open_database(&path)?;
+    let sql = format!(
+        "SELECT id, name, phone, email, address, notes, active
+         FROM {table} WHERE workspace_id = ?1
+         ORDER BY name COLLATE NOCASE"
+    );
+    let mut statement = connection.prepare(&sql).map_err(|error| error.to_string())?;
+    let rows = statement.query_map([workspace_id], |row| {
+        Ok(ContactItem {
+            id: row.get(0)?,
+            kind: kind.clone(),
+            name: row.get(1)?,
+            phone: row.get(2)?,
+            email: row.get(3)?,
+            address: row.get(4)?,
+            notes: row.get(5)?,
+            active: row.get::<_, i64>(6)? == 1,
+        })
+    }).map_err(|error| error.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn create_contact(
+    app: AppHandle,
+    state: State<'_, LocalAuthState>,
+    token: String,
+    kind: String,
+    input: CreateContactInput,
+) -> Result<String, String> {
+    let (user_id, workspace_id) = auth::require_identity(&state, &token)?;
+    let table = contact_table(&kind)?;
+    let name = normalize_name(&input.name, "Contact name")?;
+    let phone = input.phone.unwrap_or_default().trim().to_string();
+    let email = input.email.unwrap_or_default().trim().to_string();
+    let address = input.address.unwrap_or_default().trim().to_string();
+    let notes = input.notes.unwrap_or_default().trim().to_string();
+    if email.len() > 254 || phone.len() > 40 || address.len() > 500 || notes.len() > 2000 {
+        return Err("Contact details exceed the allowed length".into());
+    }
+
+    let id = new_id();
+    let timestamp = now_ms()?;
+    let path = database::database_path(&app)?;
+    let mut connection = database::open_database(&path)?;
+    let tx = connection.transaction().map_err(|error| error.to_string())?;
+    let sql = format!(
+        "INSERT INTO {table}
+         (id, workspace_id, name, phone, email, address, notes, active, created_at_ms, updated_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8)"
+    );
+    tx.execute(
+        &sql,
+        params![id, workspace_id, name, phone, email, address, notes, timestamp],
+    ).map_err(|error| error.to_string())?;
+
+    tx.execute(
+        "INSERT INTO local_audit_logs
+         (id, workspace_id, user_id, action, entity_type, entity_id, details, created_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            new_id(), workspace_id, user_id,
+            if kind == "customer" { "CUSTOMER_CREATE" } else { "SUPPLIER_CREATE" },
+            kind, id, format!("Created {kind}: {name}"), timestamp
+        ],
+    ).map_err(|error| error.to_string())?;
+
+    tx.commit().map_err(|error| error.to_string())?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn archive_contact(
+    app: AppHandle,
+    state: State<'_, LocalAuthState>,
+    token: String,
+    kind: String,
+    contact_id: String,
+) -> Result<(), String> {
+    let (user_id, workspace_id) = auth::require_identity(&state, &token)?;
+    let table = contact_table(&kind)?;
+    let path = database::database_path(&app)?;
+    let mut connection = database::open_database(&path)?;
+    let tx = connection.transaction().map_err(|error| error.to_string())?;
+    let timestamp = now_ms()?;
+    let sql = format!(
+        "UPDATE {table} SET active = 0, updated_at_ms = ?1
+         WHERE id = ?2 AND workspace_id = ?3 AND active = 1"
+    );
+    let changed = tx.execute(&sql, params![timestamp, contact_id, workspace_id])
+        .map_err(|error| error.to_string())?;
+    if changed == 0 {
+        return Err("Contact was not found or is already archived".into());
+    }
+
+    tx.execute(
+        "INSERT INTO local_audit_logs
+         (id, workspace_id, user_id, action, entity_type, entity_id, details, created_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'Archived contact', ?7)",
+        params![
+            new_id(), workspace_id, user_id,
+            if kind == "customer" { "CUSTOMER_ARCHIVE" } else { "SUPPLIER_ARCHIVE" },
+            kind, contact_id, timestamp
+        ],
+    ).map_err(|error| error.to_string())?;
+
+    tx.commit().map_err(|error| error.to_string())?;
+    Ok(())
+}
