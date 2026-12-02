@@ -52,6 +52,16 @@ interface CatalogSnapshot {
   references: ReferenceItem[];
   products: ProductItem[];
 }
+interface ContactItem {
+  id: string;
+  kind: 'customer' | 'supplier';
+  name: string;
+  phone: string;
+  email: string;
+  address: string;
+  notes: string;
+  active: boolean;
+}
 
 const emptyProduct = {
   name: '',
@@ -74,6 +84,9 @@ export default function DesktopApp() {
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [session, setSession] = useState<LocalSession | null>(null);
   const [catalog, setCatalog] = useState<CatalogSnapshot>({ references: [], products: [] });
+  const [contacts, setContacts] = useState<ContactItem[]>([]);
+  const [contactKind, setContactKind] = useState<'customer' | 'supplier'>('customer');
+  const [contactForm, setContactForm] = useState({ name: '', phone: '', email: '', address: '', notes: '' });
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -97,8 +110,13 @@ export default function DesktopApp() {
   async function refreshCatalog(token: string) {
     setCatalogLoading(true);
     try {
-      const result = await invoke<CatalogSnapshot>('list_catalog', { token });
+      const [result, customers, suppliers] = await Promise.all([
+        invoke<CatalogSnapshot>('list_catalog', { token }),
+        invoke<ContactItem[]>('list_contacts', { token, kind: 'customer' }),
+        invoke<ContactItem[]>('list_contacts', { token, kind: 'supplier' }),
+      ]);
       setCatalog(result);
+      setContacts([...customers, ...suppliers]);
     } finally {
       setCatalogLoading(false);
     }
@@ -122,12 +140,19 @@ export default function DesktopApp() {
   useEffect(() => {
     if (!session) {
       setCatalog({ references: [], products: [] });
+      setContacts([]);
       return;
     }
     let active = true;
-    invoke<CatalogSnapshot>('list_catalog', { token: session.token })
-      .then(result => { if (active) setCatalog(result); })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : String(reason)); });
+    Promise.all([
+      invoke<CatalogSnapshot>('list_catalog', { token: session.token }),
+      invoke<ContactItem[]>('list_contacts', { token: session.token, kind: 'customer' }),
+      invoke<ContactItem[]>('list_contacts', { token: session.token, kind: 'supplier' }),
+    ]).then(([result, customers, suppliers]) => {
+      if (!active) return;
+      setCatalog(result);
+      setContacts([...customers, ...suppliers]);
+    }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { active = false; };
   }, [session?.token]);
 
@@ -216,6 +241,43 @@ export default function DesktopApp() {
       await refreshCatalog(session.token);
       await refresh();
       setNotice('Product and opening stock saved in one local database transaction.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateContact(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await invoke('create_contact', {
+        token: session.token,
+        kind: contactKind,
+        input: contactForm,
+      });
+      setContactForm({ name: '', phone: '', email: '', address: '', notes: '' });
+      await refreshCatalog(session.token);
+      setNotice(`${contactKind === 'customer' ? 'Customer' : 'Supplier'} saved locally.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleArchiveContact(contact: ContactItem) {
+    if (!session) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await invoke('archive_contact', { token: session.token, kind: contact.kind, contactId: contact.id });
+      await refreshCatalog(session.token);
+      setNotice(`${contact.kind === 'customer' ? 'Customer' : 'Supplier'} archived.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -418,6 +480,61 @@ export default function DesktopApp() {
                 </label>
                 <button type="submit" disabled={busy}>Create product and variant</button>
               </form>
+            </div>
+          </section>
+
+          <section className="workspace-section">
+            <div className="section-heading">
+              <div>
+                <div className="card-kicker">CUSTOMER AND SUPPLIER REGISTER</div>
+                <h2>Contacts</h2>
+              </div>
+              <span className="count-pill">{contacts.filter(item => item.active).length} active</span>
+            </div>
+            <div className="catalog-grid contacts-grid">
+              <form className="panel-form" onSubmit={handleCreateContact}>
+                <h3>Add a contact</h3>
+                <label>Contact type
+                  <select value={contactKind} onChange={event => setContactKind(event.target.value as 'customer' | 'supplier')}>
+                    <option value="customer">Customer</option>
+                    <option value="supplier">Supplier</option>
+                  </select>
+                </label>
+                <label>Name
+                  <input required maxLength={120} value={contactForm.name} onChange={event => setContactForm({...contactForm, name: event.target.value})} />
+                </label>
+                <label>Phone
+                  <input maxLength={40} value={contactForm.phone} onChange={event => setContactForm({...contactForm, phone: event.target.value})} />
+                </label>
+                <label>Email
+                  <input type="email" maxLength={254} value={contactForm.email} onChange={event => setContactForm({...contactForm, email: event.target.value})} />
+                </label>
+                <label>Address
+                  <input maxLength={500} value={contactForm.address} onChange={event => setContactForm({...contactForm, address: event.target.value})} />
+                </label>
+                <label>Notes
+                  <textarea rows={2} maxLength={2000} value={contactForm.notes} onChange={event => setContactForm({...contactForm, notes: event.target.value})} />
+                </label>
+                <button type="submit" disabled={busy}>Save contact locally</button>
+              </form>
+              <div className="table-wrap">
+                <table className="product-table">
+                  <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Email</th><th>Status</th><th></th></tr></thead>
+                  <tbody>
+                    {contacts.map(contact => (
+                      <tr key={contact.id}>
+                        <td><strong>{contact.name}</strong><small>{contact.address || contact.notes || '—'}</small></td>
+                        <td>{contact.kind}</td>
+                        <td>{contact.phone || '—'}</td>
+                        <td>{contact.email || '—'}</td>
+                        <td><span className={contact.active ? 'table-state active' : 'table-state'}>{contact.active ? 'Active' : 'Archived'}</span></td>
+                        <td>{contact.active && <button className="archive-button" type="button" disabled={busy} onClick={() => handleArchiveContact(contact)}>Archive</button>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {contacts.length === 0 && <div className="empty-state">No customers or suppliers have been added yet.</div>}
+              </div>
             </div>
           </section>
 
