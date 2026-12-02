@@ -769,6 +769,215 @@ export default function DesktopApp() {
               </div>
             )}
           </section>
+          <section className="workspace-section">
+            <div className="section-heading">
+              <div><div className="card-kicker">STOCK-BOUND TRANSACTIONS</div><h2>Sales and purchases</h2></div>
+              <span className="count-pill">{transactions.sales.length} sales · {transactions.purchases.length} purchases</span>
+            </div>
+            <div className="catalog-grid">
+              <form className="panel-form" onSubmit={handleCreateSale}>
+                <h3>New sale</h3>
+                <label>Product variant
+                  <select required value={saleForm.variantId} onChange={event => setSaleForm({...saleForm, variantId: event.target.value})}>
+                    <option value="">Select SKU</option>
+                    {catalog.products.filter(item => item.productActive && item.variantActive).map(item => <option key={item.variantId} value={item.variantId}>{item.productName} · {item.sku} · stock {item.currentStock}</option>)}
+                  </select>
+                </label>
+                <label>Customer
+                  <select value={saleForm.customerId} onChange={event => setSaleForm({...saleForm, customerId: event.target.value})}>
+                    <option value="">Walk-in customer</option>
+                    {contacts.filter(item => item.kind === 'customer' && item.active).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </label>
+                <div className="form-grid">
+                  <label>Quantity<input type="number" min="0.01" step="0.01" required value={saleForm.quantity} onChange={event => setSaleForm({...saleForm, quantity: event.target.value})} /></label>
+                  <label>Unit price<input type="number" min="0" step="0.01" required value={saleForm.unitPrice} onChange={event => setSaleForm({...saleForm, unitPrice: event.target.value})} /></label>
+                </div>
+                <label>Notes<input value={saleForm.notes} onChange={event => setSaleForm({...saleForm, notes: event.target.value})} /></label>
+                <button type="submit" disabled={busy || !catalog.products.some(item => item.productActive && item.variantActive)}>Confirm sale and deduct stock</button>
+              </form>
+
+              <form className="panel-form" onSubmit={handleCreatePurchase}>
+                <h3>New purchase</h3>
+                <label>Product variant
+                  <select required value={purchaseForm.variantId} onChange={event => setPurchaseForm({...purchaseForm, variantId: event.target.value})}>
+                    <option value="">Select SKU</option>
+                    {catalog.products.filter(item => item.productActive && item.variantActive).map(item => <option key={item.variantId} value={item.variantId}>{item.productName} · {item.sku}</option>)}
+                  </select>
+                </label>
+                <label>Supplier
+                  <select value={purchaseForm.supplierId} onChange={event => setPurchaseForm({...purchaseForm, supplierId: event.target.value})}>
+                    <option value="">No supplier selected</option>
+                    {contacts.filter(item => item.kind === 'supplier' && item.active).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </label>
+                <div className="form-grid">
+                  <label>Quantity<input type="number" min="0.01" step="0.01" required value={purchaseForm.quantity} onChange={event => setPurchaseForm({...purchaseForm, quantity: event.target.value})} /></label>
+                  <label>Unit cost<input type="number" min="0" step="0.01" required value={purchaseForm.unitCost} onChange={event => setPurchaseForm({...purchaseForm, unitCost: event.target.value})} /></label>
+                </div>
+                <label>Supplier reference<input value={purchaseForm.referenceNumber} onChange={event => setPurchaseForm({...purchaseForm, referenceNumber: event.target.value})} /></label>
+                <button type="submit" disabled={busy || !catalog.products.some(item => item.productActive && item.variantActive)}>Confirm purchase and update weighted cost</button>
+              </form>
+            </div>
+
+            <div className="transaction-columns">
+              <div className="table-wrap">
+                <table className="product-table">
+                  <thead><tr><th>Sale</th><th>Customer</th><th>Total / Balance</th><th>Status</th><th></th></tr></thead>
+                  <tbody>{transactions.sales.map(item => <tr key={item.id}>
+                    <td><strong>{item.number}</strong><small>{new Date(item.dateMs).toLocaleDateString()}</small></td>
+                    <td>{item.customerName || 'Walk-in'}</td>
+                    <td>{item.total.toFixed(2)}<small>Balance {item.balance.toFixed(2)}</small></td>
+                    <td><span className={item.status === 'CONFIRMED' ? 'table-state active' : 'table-state'}>{item.status}</span></td>
+                    <td>{item.status === 'CONFIRMED' && <button type="button" className="archive-button" disabled={busy} onClick={() => handleCancelSale(item.id)}>Cancel</button>}</td>
+                  </tr>)}</tbody>
+                </table>
+                {transactions.sales.length === 0 && <div className="empty-state">No sales recorded yet.</div>}
+              </div>
+              <div className="table-wrap">
+                <table className="product-table">
+                  <thead><tr><th>Purchase</th><th>Supplier</th><th>Total / Balance</th><th>Status</th><th></th></tr></thead>
+                  <tbody>{transactions.purchases.map(item => <tr key={item.id}>
+                    <td><strong>{item.number}</strong><small>{new Date(item.dateMs).toLocaleDateString()}</small></td>
+                    <td>{item.supplierName || '—'}</td>
+                    <td>{item.total.toFixed(2)}<small>Balance {item.balance.toFixed(2)}</small></td>
+                    <td><span className={item.status === 'CONFIRMED' ? 'table-state active' : 'table-state'}>{item.status}</span></td>
+                    <td>{item.status === 'CONFIRMED' && <button type="button" className="archive-button" disabled={busy} onClick={() => handleCancelPurchase(item.id)}>Cancel</button>}</td>
+                  </tr>)}</tbody>
+                </table>
+                {transactions.purchases.length === 0 && <div className="empty-state">No purchases recorded yet.</div>}
+              </div>
+            </div>
+          </section>
+
+          <section className="workspace-section">
+            <div className="section-heading">
+              <div><div className="card-kicker">REPAIR WORKSHOP</div><h2>Repair orders</h2></div>
+              <span className="count-pill">{transactions.repairs.length} repairs</span>
+            </div>
+            <div className="catalog-grid">
+              <form className="panel-form" onSubmit={handleCreateRepair}>
+                <h3>Open repair order</h3>
+                <label>Customer
+                  <select value={repairForm.customerId} onChange={event => setRepairForm({...repairForm, customerId: event.target.value})}>
+                    <option value="">Walk-in customer</option>
+                    {contacts.filter(item => item.kind === 'customer' && item.active).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </label>
+                <div className="form-grid">
+                  <label>Device brand<input required value={repairForm.deviceBrand} onChange={event => setRepairForm({...repairForm, deviceBrand: event.target.value})} /></label>
+                  <label>Device model<input required value={repairForm.deviceModel} onChange={event => setRepairForm({...repairForm, deviceModel: event.target.value})} /></label>
+                  <label>IMEI<input value={repairForm.imei} onChange={event => setRepairForm({...repairForm, imei: event.target.value})} /></label>
+                  <label>Serial number<input value={repairForm.serialNumber} onChange={event => setRepairForm({...repairForm, serialNumber: event.target.value})} /></label>
+                  <label>Condition<input value={repairForm.deviceCondition} onChange={event => setRepairForm({...repairForm, deviceCondition: event.target.value})} /></label>
+                  <label>Accessories<input value={repairForm.accessoriesReceived} onChange={event => setRepairForm({...repairForm, accessoriesReceived: event.target.value})} /></label>
+                </div>
+                <label>Reported problem<textarea required rows={2} value={repairForm.problemReported} onChange={event => setRepairForm({...repairForm, problemReported: event.target.value})} /></label>
+                <label>Repair price<input type="number" min="0" step="0.01" required value={repairForm.repairPrice} onChange={event => setRepairForm({...repairForm, repairPrice: event.target.value})} /></label>
+                <label>Notes<textarea rows={2} value={repairForm.notes} onChange={event => setRepairForm({...repairForm, notes: event.target.value})} /></label>
+                <button type="submit" disabled={busy}>Create repair order</button>
+              </form>
+
+              <form className="panel-form" onSubmit={handleConsumeRepairPart}>
+                <h3>Consume a spare part</h3>
+                <label>Repair order
+                  <select required value={repairPartForm.repairId} onChange={event => setRepairPartForm({...repairPartForm, repairId: event.target.value})}>
+                    <option value="">Select repair</option>
+                    {transactions.repairs.filter(item => !['COMPLETED', 'CANCELLED'].includes(item.status)).map(item => <option key={item.id} value={item.id}>{item.number} · {item.deviceBrand} {item.deviceModel}</option>)}
+                  </select>
+                </label>
+                <label>Product variant
+                  <select required value={repairPartForm.variantId} onChange={event => setRepairPartForm({...repairPartForm, variantId: event.target.value})}>
+                    <option value="">Select SKU</option>
+                    {catalog.products.filter(item => item.productActive && item.variantActive).map(item => <option key={item.variantId} value={item.variantId}>{item.productName} · {item.sku} · stock {item.currentStock}</option>)}
+                  </select>
+                </label>
+                <label>Quantity<input type="number" min="0.01" step="0.01" required value={repairPartForm.quantity} onChange={event => setRepairPartForm({...repairPartForm, quantity: event.target.value})} /></label>
+                <button type="submit" disabled={busy}>Consume part and deduct stock</button>
+                <p className="password-hint">The part cost is calculated from the current weighted average cost and added to the repair.</p>
+              </form>
+            </div>
+            <div className="table-wrap">
+              <table className="product-table">
+                <thead><tr><th>Repair</th><th>Customer / Device</th><th>Problem</th><th>Price / Parts</th><th>Status</th></tr></thead>
+                <tbody>{transactions.repairs.map(item => <tr key={item.id}>
+                  <td><strong>{item.number}</strong><small>{new Date(item.dateMs).toLocaleDateString()}</small></td>
+                  <td>{item.customerName || 'Walk-in'}<small>{item.deviceBrand} {item.deviceModel}</small></td>
+                  <td>{item.problemReported}</td>
+                  <td>{item.repairPrice.toFixed(2)}<small>Parts {item.partsCost.toFixed(2)} · Balance {item.balance.toFixed(2)}</small></td>
+                  <td><select className="status-select" value={item.status} disabled={busy} onChange={event => handleRepairStatus(item.id, event.target.value)}>
+                    {['NEW', 'IN_PROGRESS', 'WAITING_PARTS', 'READY', 'COMPLETED', 'CANCELLED'].map(value => <option key={value} value={value}>{value}</option>)}
+                  </select></td>
+                </tr>)}</tbody>
+              </table>
+              {transactions.repairs.length === 0 && <div className="empty-state">No repair orders yet.</div>}
+            </div>
+          </section>
+
+          <section className="workspace-section">
+            <div className="section-heading">
+              <div><div className="card-kicker">CASH FLOW</div><h2>Payments and expenses</h2></div>
+              <span className="count-pill">{finance.payments.length} payments · {finance.expenses.length} expenses</span>
+            </div>
+            <div className="catalog-grid">
+              <form className="panel-form" onSubmit={handleAddPayment}>
+                <h3>Record payment</h3>
+                <label>Payment target
+                  <select value={paymentForm.entityType} onChange={event => setPaymentForm({...paymentForm, entityType: event.target.value, entityId: ''})}>
+                    <option value="SALE">Sale</option><option value="PURCHASE">Purchase</option><option value="REPAIR">Repair</option>
+                  </select>
+                </label>
+                <label>Transaction
+                  <select required value={paymentForm.entityId} onChange={event => setPaymentForm({...paymentForm, entityId: event.target.value})}>
+                    <option value="">Select transaction</option>
+                    {(paymentForm.entityType === 'SALE' ? transactions.sales.filter(item => item.status === 'CONFIRMED') :
+                      paymentForm.entityType === 'PURCHASE' ? transactions.purchases.filter(item => item.status === 'CONFIRMED') :
+                      transactions.repairs.filter(item => item.status !== 'CANCELLED')).map(item => <option key={item.id} value={item.id}>{item.number} · balance {item.balance.toFixed(2)}</option>)}
+                  </select>
+                </label>
+                <div className="form-grid">
+                  <label>Amount<input type="number" min="0.01" step="0.01" required value={paymentForm.amount} onChange={event => setPaymentForm({...paymentForm, amount: event.target.value})} /></label>
+                  <label>Method<select value={paymentForm.paymentMethod} onChange={event => setPaymentForm({...paymentForm, paymentMethod: event.target.value})}><option value="CASH">Cash</option><option value="CARD">Card</option><option value="BANK_TRANSFER">Bank transfer</option><option value="OTHER">Other</option></select></label>
+                </div>
+                <label>Notes<input value={paymentForm.notes} onChange={event => setPaymentForm({...paymentForm, notes: event.target.value})} /></label>
+                <button type="submit" disabled={busy}>Save payment</button>
+              </form>
+              <form className="panel-form" onSubmit={handleCreateExpense}>
+                <h3>Record expense</h3>
+                <label>Category<input required maxLength={80} value={expenseForm.category} onChange={event => setExpenseForm({...expenseForm, category: event.target.value})} placeholder="Rent, transport, utilities…" /></label>
+                <label>Description<input required maxLength={240} value={expenseForm.description} onChange={event => setExpenseForm({...expenseForm, description: event.target.value})} /></label>
+                <div className="form-grid">
+                  <label>Amount<input type="number" min="0.01" step="0.01" required value={expenseForm.amount} onChange={event => setExpenseForm({...expenseForm, amount: event.target.value})} /></label>
+                  <label>Date<input type="date" required value={expenseForm.expenseDate} onChange={event => setExpenseForm({...expenseForm, expenseDate: event.target.value})} /></label>
+                </div>
+                <label>Notes<input value={expenseForm.notes} onChange={event => setExpenseForm({...expenseForm, notes: event.target.value})} /></label>
+                <button type="submit" disabled={busy}>Save expense</button>
+              </form>
+            </div>
+            <div className="transaction-columns">
+              <div className="table-wrap">
+                <table className="product-table">
+                  <thead><tr><th>Payment</th><th>Target</th><th>Method</th><th>Amount</th></tr></thead>
+                  <tbody>{finance.payments.map(item => <tr key={item.id}>
+                    <td><strong>{new Date(item.createdAtMs).toLocaleDateString()}</strong><small>{item.notes || item.id.slice(0, 8)}</small></td>
+                    <td>{item.entityType} · {item.entityId.slice(0, 8)}</td><td>{item.paymentMethod}</td><td>{item.amount.toFixed(2)}</td>
+                  </tr>)}</tbody>
+                </table>
+                {finance.payments.length === 0 && <div className="empty-state">No payments recorded.</div>}
+              </div>
+              <div className="table-wrap">
+                <table className="product-table">
+                  <thead><tr><th>Expense</th><th>Category</th><th>Notes</th><th>Amount</th></tr></thead>
+                  <tbody>{finance.expenses.map(item => <tr key={item.id}>
+                    <td><strong>{item.description}</strong><small>{new Date(item.expenseDateMs).toLocaleDateString()}</small></td>
+                    <td>{item.category}</td><td>{item.notes || '—'}</td><td>{item.amount.toFixed(2)}</td>
+                  </tr>)}</tbody>
+                </table>
+                {finance.expenses.length === 0 && <div className="empty-state">No expenses recorded.</div>}
+              </div>
+            </div>
+          </section>
+
         </>
       )}
 
