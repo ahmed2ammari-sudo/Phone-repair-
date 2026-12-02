@@ -44,6 +44,11 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm install --no-audit --no-fund
 
+      # npm currently omits Rollup's Windows optional binary from this lockfile.
+      # Install the matching platform binary explicitly without changing the lockfile.
+      - name: Ensure Rollup Windows native binary
+        run: npm install --no-save --package-lock=false --no-audit --no-fund @rollup/rollup-win32-x64-msvc@4.63.1
+
       - name: TypeScript validation
         run: npm run lint
 
