@@ -12,7 +12,8 @@
     "desktop:vite": "vite --config vite.config.desktop.ts --host 127.0.0.1 --port 3000 --strictPort",
     "build:desktop": "vite build --config vite.config.desktop.ts",
     "desktop:dev": "tauri dev",
-    "desktop:build": "tauri build"
+    "desktop:build": "tauri build",
+    "verify:desktop-bundle": "node scripts/verify-desktop-bundle.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
