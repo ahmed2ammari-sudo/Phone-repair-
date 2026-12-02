@@ -3,16 +3,16 @@ use std::fs;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
-fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
     let mut dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     dir.push("devicio.sqlite3");
     Ok(dir)
 }
 
-fn open_database(path: &PathBuf) -> Result<Connection, String> {
+pub(crate) fn open_database(path: &PathBuf) -> Result<Connection, String> {
     let connection = Connection::open(path).map_err(|e| e.to_string())?;
     connection
         .execute_batch(
@@ -110,6 +110,26 @@ fn migrate(connection: &Connection) -> Result<(), String> {
         tx.commit().map_err(|e| e.to_string())?;
     }
 
+    if current_version < 2 {
+        let tx = connection.unchecked_transaction().map_err(|e| e.to_string())?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS local_users (
+                id TEXT PRIMARY KEY NOT NULL,
+                username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                display_name TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('admin', 'technician')),
+                is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_local_users_active
+                ON local_users(is_active, username);
+            PRAGMA user_version = 2;"
+        ).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+
     Ok(())
 }
 
@@ -170,14 +190,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_creates_version_one_schema() {
+    fn migration_creates_version_two_schema() {
         let connection = Connection::open_in_memory().expect("open in-memory database");
         migrate(&connection).expect("apply initial migration");
 
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read schema version");
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
 
         for table in [
             "app_metadata",
@@ -185,6 +205,7 @@ mod tests {
             "sync_outbox",
             "sync_conflicts",
             "sync_log",
+            "local_users",
         ] {
             let exists: i64 = connection
                 .query_row(
@@ -206,7 +227,7 @@ mod tests {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read schema version");
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
     }
 
     #[test]
