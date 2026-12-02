@@ -23,6 +23,7 @@ export default defineConfig({
     watch: process.env.DISABLE_HMR === 'true' ? null : {},
   },
   build: {
+    manifest: true,
     outDir: path.resolve(rootDir, 'dist-desktop'),
     emptyOutDir: true,
     rollupOptions: {
