@@ -98,6 +98,17 @@ pub(crate) fn require_workspace(
     Ok(session.workspace_id.clone())
 }
 
+pub(crate) fn require_identity(
+    state: &State<'_, LocalAuthState>,
+    token: &str,
+) -> Result<(String, String), String> {
+    let sessions = state.sessions.lock()
+        .map_err(|_| "Authentication state is unavailable".to_string())?;
+    let session = sessions.get(token)
+        .ok_or_else(|| "A valid local login is required".to_string())?;
+    Ok((session.user_id.clone(), session.workspace_id.clone()))
+}
+
 #[tauri::command]
 pub fn auth_status(app: AppHandle) -> Result<AuthStatus, String> {
     let path = database::database_path(&app)?;
