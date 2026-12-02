@@ -66,13 +66,16 @@ fn get_variant(
       .ok_or_else(|| format!("Active product variant {variant_id} was not found"))
 }
 
-fn validate_unique_lines<T>(items: &[T], id: impl Fn(&T) -> &str) -> Result<(), String> {
-    if items.is_empty() || items.len() > 100 {
+fn validate_unique_lines<'a>(
+    ids: impl Iterator<Item = &'a str>,
+    count: usize,
+) -> Result<(), String> {
+    if count == 0 || count > 100 {
         return Err("A transaction must contain between 1 and 100 lines".into());
     }
     let mut seen = HashSet::new();
-    for item in items {
-        if !seen.insert(id(item).to_string()) {
+    for id in ids {
+        if !seen.insert(id.to_string()) {
             return Err("A transaction cannot contain the same variant more than once".into());
         }
     }
@@ -85,7 +88,7 @@ fn validate_customer(
     customer_id: &Option<String>,
 ) -> Result<(), String> {
     if let Some(id) = customer_id.as_ref().filter(|value| !value.trim().is_empty()) {
-        let exists: i64 = connection.query_row(
+        let exists: i64 = tx.query_row(
             "SELECT COUNT(*) FROM local_customers WHERE id = ?1 AND workspace_id = ?2 AND active = 1",
             params![id, workspace_id],
             |row| row.get(0),
@@ -161,7 +164,7 @@ pub fn confirm_sale(
     input: SaleInput,
 ) -> Result<TransactionResult, String> {
     let (user_id, workspace_id) = auth::require_identity(&state, &token)?;
-    validate_unique_lines(&input.items, |item| item.variant_id.as_str())?;
+    validate_unique_lines(input.items.iter().map(|item| item.variant_id.as_str()), input.items.len())?;
     for item in &input.items {
         if !item.quantity.is_finite() || item.quantity <= 0.0 {
             return Err("Sale quantities must be greater than zero".into());
@@ -171,11 +174,12 @@ pub fn confirm_sale(
 
     let path = database::database_path(&app)?;
     let mut connection = database::open_database(&path)?;
-    validate_customer(&connection, &workspace_id, &input.customer_id)?;
+    let tx = connection.transaction().map_err(|error| error.to_string())?;
+    validate_customer(&tx, &workspace_id, &input.customer_id)?;
 
     let mut snapshots = Vec::with_capacity(input.items.len());
     for item in &input.items {
-        let variant = get_variant(&connection, &workspace_id, &item.variant_id)?;
+        let variant = get_variant(&tx, &workspace_id, &item.variant_id)?;
         if variant.stock < item.quantity {
             return Err(format!("Insufficient stock for SKU {}: available {}, requested {}", variant.sku, variant.stock, item.quantity));
         }
@@ -187,8 +191,7 @@ pub fn confirm_sale(
     let sale_number = format!("SALE-{timestamp}-{}", &sale_id[..6]);
     let mut total = 0.0_f64;
     let mut total_cost = 0.0_f64;
-    let tx = connection.transaction().map_err(|error| error.to_string())?;
-
+    
     for (item, variant) in input.items.iter().zip(snapshots.iter()) {
         let line_total = item.quantity * item.unit_price;
         let line_cost = item.quantity * variant.average_cost;
@@ -344,6 +347,7 @@ pub fn confirm_purchase(
 
     let path = database::database_path(&app)?;
     let mut connection = database::open_database(&path)?;
+    let tx = connection.transaction().map_err(|error| error.to_string())?;
     if let Some(supplier_id) = input.supplier_id.as_ref().filter(|value| !value.trim().is_empty()) {
         let exists: i64 = connection.query_row(
             "SELECT COUNT(*) FROM local_suppliers WHERE id = ?1 AND workspace_id = ?2 AND active = 1",
@@ -355,14 +359,13 @@ pub fn confirm_purchase(
 
     let mut snapshots = Vec::with_capacity(input.items.len());
     for item in &input.items {
-        snapshots.push(get_variant(&connection, &workspace_id, &item.variant_id)?);
+        snapshots.push(get_variant(&tx, &workspace_id, &item.variant_id)?);
     }
 
     let purchase_id = new_id();
     let timestamp = now_ms()?;
     let purchase_number = format!("PUR-{timestamp}-{}", &purchase_id[..6]);
     let total: f64 = input.items.iter().map(|item| item.quantity * item.unit_cost).sum();
-    let tx = connection.transaction().map_err(|error| error.to_string())?;
     tx.execute(
         "INSERT INTO local_purchases
          (id, workspace_id, purchase_number, supplier_id, reference_number, status,
