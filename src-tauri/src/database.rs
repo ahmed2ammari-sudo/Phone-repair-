@@ -125,6 +125,8 @@ fn migrate(connection: &Connection) -> Result<(), String> {
             );
             CREATE INDEX IF NOT EXISTS idx_local_users_active
                 ON local_users(is_active, username);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_local_single_admin
+                ON local_users(role) WHERE role = 'admin';
             PRAGMA user_version = 2;"
         ).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
@@ -358,11 +360,14 @@ pub struct CachedDocumentOutput {
 #[tauri::command]
 pub fn cache_replace_collection(
     app: AppHandle,
+    state: tauri::State<'_, crate::auth::LocalAuthState>,
+    token: String,
     user_id: String,
     collection_name: String,
     documents: Vec<CachedDocumentInput>,
     server_updated_at_ms: Option<i64>,
 ) -> Result<(), String> {
+    crate::auth::require_user(&state, &token, &user_id)?;
     validate_cache_scope(&user_id, &collection_name)?;
     let path = database_path(&app)?;
     let mut connection = open_database(&path)?;
@@ -437,9 +442,12 @@ pub fn cache_replace_collection(
 #[tauri::command]
 pub fn cache_read_collection(
     app: AppHandle,
+    state: tauri::State<'_, crate::auth::LocalAuthState>,
+    token: String,
     user_id: String,
     collection_name: String,
 ) -> Result<Vec<CachedDocumentOutput>, String> {
+    crate::auth::require_user(&state, &token, &user_id)?;
     validate_cache_scope(&user_id, &collection_name)?;
     let path = database_path(&app)?;
     let connection = open_database(&path)?;
