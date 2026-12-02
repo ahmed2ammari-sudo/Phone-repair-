@@ -481,4 +481,77 @@ pub fn cache_read_collection(
     ).map_err(|e| e.to_string())?;
 
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    #[test]
+    fn version_one_database_upgrades_without_losing_existing_cache() {
+        let connection = Connection::open_in_memory().expect("open in-memory database");
+        connection.execute_batch(
+            "CREATE TABLE app_metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+             CREATE TABLE cached_documents (
+                user_id TEXT NOT NULL,
+                collection_name TEXT NOT NULL,
+                document_id TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                server_updated_at_ms INTEGER,
+                local_updated_at_ms INTEGER NOT NULL,
+                sync_state TEXT NOT NULL DEFAULT 'clean',
+                PRIMARY KEY (user_id, collection_name, document_id)
+             );
+             CREATE TABLE sync_outbox (
+                operation_id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL,
+                aggregate_type TEXT NOT NULL, aggregate_id TEXT NOT NULL,
+                operation_type TEXT NOT NULL, payload_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+                created_at_ms INTEGER NOT NULL, next_attempt_at_ms INTEGER,
+                last_error TEXT, synced_at_ms INTEGER
+             );
+             CREATE TABLE sync_conflicts (
+                conflict_id TEXT PRIMARY KEY NOT NULL, operation_id TEXT NOT NULL,
+                user_id TEXT NOT NULL, reason TEXT NOT NULL,
+                local_payload_json TEXT NOT NULL, remote_payload_json TEXT,
+                created_at_ms INTEGER NOT NULL, resolved_at_ms INTEGER,
+                resolution TEXT
+             );
+             CREATE TABLE sync_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT,
+                user_id TEXT NOT NULL, direction TEXT NOT NULL, outcome TEXT NOT NULL,
+                message TEXT, occurred_at_ms INTEGER NOT NULL
+             );
+             INSERT INTO cached_documents
+                (user_id, collection_name, document_id, payload_json, local_updated_at_ms)
+                VALUES ('owner-1', 'products', 'product-1', '{\"name\":\"Saved item\"}', 1);
+             PRAGMA user_version = 1;"
+        ).expect("create version one schema");
+
+        migrate(&connection).expect("upgrade to latest schema");
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).expect("read version");
+        assert_eq!(version, 2);
+
+        let preserved: String = connection.query_row(
+            "SELECT payload_json FROM cached_documents WHERE document_id = 'product-1'",
+            [],
+            |row| row.get(0),
+        ).expect("read preserved cache");
+        assert!(preserved.contains("Saved item"));
+
+        let users_table: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'local_users'",
+            [],
+            |row| row.get(0),
+        ).expect("check local users table");
+        assert_eq!(users_table, 1);
+    }
+
+    #[test]
+    fn only_one_admin_account_can_exist() {
+        let connection = Connection::open_in_memory().expect("open in-memory database");
+        migrate(&connection).expect("apply schema");
+
+        let insert = "INSERT INTO local_users
+            (id, username, display_name, password_hash, role, is_active, created_at_ms, updated_at_ms)
+            VALUES (?1, ?2, ?2, 'argon-hash', 'admin', 1, 1, 1)";
+        connection.execute(insert, ["admin-1", "admin"]).expect("insert first admin");
+        let second = connection.execute(insert, ["admin-2", "another-admin"]);
+        assert!(second.is_err(), "a second admin must be rejected by SQLite");
+    }
+
 }
