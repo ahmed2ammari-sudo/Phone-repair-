@@ -284,6 +284,14 @@ mod tests {
         let duplicate = connection.execute(insert, ["operation-1"]);
         assert!(duplicate.is_err(), "duplicate operation ID must fail");
     }
+    #[test]
+    fn cache_scope_accepts_only_known_collections() {
+        assert!(super::validate_cache_scope("user-a", "products").is_ok());
+        assert!(super::validate_cache_scope("user-a", "users").is_ok());
+        assert!(super::validate_cache_scope("", "products").is_err());
+        assert!(super::validate_cache_scope("user-a", "sales").is_err());
+    }
+
 }
 
 
