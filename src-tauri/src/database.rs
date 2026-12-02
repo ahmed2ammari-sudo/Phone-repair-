@@ -261,6 +261,21 @@ fn migrate(connection: &Connection) -> Result<(), String> {
             CREATE INDEX IF NOT EXISTS idx_local_stock_movements_variant
                 ON local_stock_movements(workspace_id, variant_id, created_at_ms);
 
+            CREATE TABLE IF NOT EXISTS local_audit_logs (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                entity_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                details TEXT NOT NULL DEFAULT '',
+                created_at_ms INTEGER NOT NULL,
+                FOREIGN KEY (workspace_id) REFERENCES workspaces(id),
+                FOREIGN KEY (user_id) REFERENCES local_users(id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_local_audit_logs_workspace
+                ON local_audit_logs(workspace_id, created_at_ms);
+
             PRAGMA user_version = 4;"
         ).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
@@ -349,6 +364,7 @@ mod tests {
             "local_suppliers",
             "local_customers",
             "local_stock_movements",
+            "local_audit_logs",
         ] {
             let exists: i64 = connection
                 .query_row(
