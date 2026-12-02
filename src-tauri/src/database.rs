@@ -1074,12 +1074,10 @@ pub fn restore_latest_database_backup(
         return Err("The selected backup uses an unsupported database schema".to_string());
     }
     let backup_workspace: String = source.query_row(
-        "SELECT workspace_id FROM local_users WHERE id = (
-            SELECT id FROM local_users WHERE workspace_id = ?1 AND is_active = 1 ORDER BY created_at_ms LIMIT 1
-         )",
+        "SELECT id FROM workspaces WHERE id = ?1",
         [&workspace_id],
         |row| row.get(0),
-    ).map_err(|error| error.to_string())?;
+    ).map_err(|error| format!("Backup does not contain the signed-in workshop: {}", error))?;
 
     if backup_workspace != workspace_id {
         return Err("This backup belongs to a different workshop account".to_string());
