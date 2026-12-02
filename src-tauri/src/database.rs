@@ -285,3 +285,162 @@ mod tests {
         assert!(duplicate.is_err(), "duplicate operation ID must fail");
     }
 }
+
+
+const ALLOWED_CACHE_COLLECTIONS: &[&str] = &[
+    "products",
+    "productVariants",
+    "categories",
+    "brands",
+    "qualityGrades",
+    "technologies",
+    "deviceModels",
+    "suppliers",
+];
+
+fn validate_cache_scope(user_id: &str, collection_name: &str) -> Result<(), String> {
+    if user_id.trim().is_empty() {
+        return Err("A non-empty user ID is required".to_string());
+    }
+    if !ALLOWED_CACHE_COLLECTIONS.contains(&collection_name) {
+        return Err(format!("Collection '{}' is not allowed in the local cache", collection_name));
+    }
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedDocumentInput {
+    pub document_id: String,
+    pub payload: serde_json::Value,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedDocumentOutput {
+    pub document_id: String,
+    pub payload: serde_json::Value,
+    pub server_updated_at_ms: Option<i64>,
+    pub local_updated_at_ms: i64,
+    pub sync_state: String,
+}
+
+#[tauri::command]
+pub fn cache_replace_collection(
+    app: AppHandle,
+    user_id: String,
+    collection_name: String,
+    documents: Vec<CachedDocumentInput>,
+    server_updated_at_ms: Option<i64>,
+) -> Result<(), String> {
+    validate_cache_scope(&user_id, &collection_name)?;
+    let path = database_path(&app)?;
+    let mut connection = open_database(&path)?;
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis() as i64;
+
+    let mut incoming_ids = std::collections::HashSet::new();
+    for document in documents {
+        if document.document_id.trim().is_empty() {
+            return Err("Cached document IDs must not be empty".to_string());
+        }
+        let payload_user_id = document.payload.get("userId").and_then(|v| v.as_str());
+        if payload_user_id != Some(user_id.as_str()) {
+            return Err("Cached document userId does not match the cache owner".to_string());
+        }
+        if !incoming_ids.insert(document.document_id.clone()) {
+            return Err(format!("Duplicate document ID '{}'", document.document_id));
+        }
+        let payload_json = serde_json::to_string(&document.payload).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO cached_documents (
+                user_id, collection_name, document_id, payload_json,
+                server_updated_at_ms, local_updated_at_ms, sync_state
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'clean')
+             ON CONFLICT(user_id, collection_name, document_id) DO UPDATE SET
+                payload_json = excluded.payload_json,
+                server_updated_at_ms = excluded.server_updated_at_ms,
+                local_updated_at_ms = excluded.local_updated_at_ms,
+                sync_state = 'clean'
+             WHERE cached_documents.sync_state = 'clean'",
+            rusqlite::params![
+                user_id,
+                collection_name,
+                document.document_id,
+                payload_json,
+                server_updated_at_ms,
+                now_ms
+            ],
+        ).map_err(|e| e.to_string())?;
+    }
+
+    let existing_ids: Vec<String> = {
+        let mut statement = tx.prepare(
+            "SELECT document_id FROM cached_documents
+             WHERE user_id = ?1 AND collection_name = ?2 AND sync_state = 'clean'"
+        ).map_err(|e| e.to_string())?;
+        let rows = statement.query_map(
+            rusqlite::params![user_id, collection_name],
+            |row| row.get(0),
+        ).map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<String>, _>>().map_err(|e| e.to_string())?
+    };
+
+    for existing_id in existing_ids {
+        if !incoming_ids.contains(&existing_id) {
+            tx.execute(
+                "DELETE FROM cached_documents
+                 WHERE user_id = ?1 AND collection_name = ?2
+                   AND document_id = ?3 AND sync_state = 'clean'",
+                rusqlite::params![user_id, collection_name, existing_id],
+            ).map_err(|e| e.to_string())?;
+        }
+    }
+
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cache_read_collection(
+    app: AppHandle,
+    user_id: String,
+    collection_name: String,
+) -> Result<Vec<CachedDocumentOutput>, String> {
+    validate_cache_scope(&user_id, &collection_name)?;
+    let path = database_path(&app)?;
+    let connection = open_database(&path)?;
+    let mut statement = connection.prepare(
+        "SELECT document_id, payload_json, server_updated_at_ms,
+                local_updated_at_ms, sync_state
+         FROM cached_documents
+         WHERE user_id = ?1 AND collection_name = ?2
+         ORDER BY document_id"
+    ).map_err(|e| e.to_string())?;
+
+    let rows = statement.query_map(
+        rusqlite::params![user_id, collection_name],
+        |row| {
+            let payload_json: String = row.get(1)?;
+            let payload = serde_json::from_str(&payload_json).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    payload_json.len(),
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?;
+            Ok(CachedDocumentOutput {
+                document_id: row.get(0)?,
+                payload,
+                server_updated_at_ms: row.get(2)?,
+                local_updated_at_ms: row.get(3)?,
+                sync_state: row.get(4)?,
+            })
+        },
+    ).map_err(|e| e.to_string())?;
+
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
