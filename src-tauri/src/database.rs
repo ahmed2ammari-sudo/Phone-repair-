@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 pub(crate) fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
     let mut dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -281,6 +281,181 @@ fn migrate(connection: &Connection) -> Result<(), String> {
         tx.commit().map_err(|e| e.to_string())?;
     }
 
+
+    if current_version < 5 {
+        let tx = connection.unchecked_transaction().map_err(|e| e.to_string())?;
+        tx.execute_batch(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_local_customers_workspace_id
+                ON local_customers(id, workspace_id);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_local_suppliers_workspace_id
+                ON local_suppliers(id, workspace_id);
+
+            CREATE TABLE IF NOT EXISTS local_sales (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                sale_number TEXT NOT NULL,
+                customer_id TEXT,
+                status TEXT NOT NULL CHECK (status IN ('CONFIRMED', 'CANCELLED')),
+                subtotal REAL NOT NULL CHECK (subtotal >= 0),
+                total REAL NOT NULL CHECK (total >= 0),
+                total_cost REAL NOT NULL DEFAULT 0 CHECK (total_cost >= 0),
+                total_profit REAL NOT NULL DEFAULT 0,
+                notes TEXT NOT NULL DEFAULT '',
+                cancel_reason TEXT NOT NULL DEFAULT '',
+                created_by TEXT NOT NULL,
+                sale_date_ms INTEGER NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                UNIQUE (workspace_id, sale_number),
+                UNIQUE (id, workspace_id),
+                FOREIGN KEY (workspace_id) REFERENCES workspaces(id),
+                FOREIGN KEY (customer_id, workspace_id) REFERENCES local_customers(id, workspace_id),
+                FOREIGN KEY (created_by) REFERENCES local_users(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS local_sale_items (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                sale_id TEXT NOT NULL,
+                variant_id TEXT NOT NULL,
+                quantity REAL NOT NULL CHECK (quantity > 0),
+                unit_price REAL NOT NULL CHECK (unit_price >= 0),
+                unit_cost REAL NOT NULL CHECK (unit_cost >= 0),
+                total REAL NOT NULL CHECK (total >= 0),
+                profit REAL NOT NULL,
+                FOREIGN KEY (sale_id, workspace_id) REFERENCES local_sales(id, workspace_id),
+                FOREIGN KEY (variant_id, workspace_id) REFERENCES local_product_variants(id, workspace_id)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_local_sales_workspace_date
+                ON local_sales(workspace_id, sale_date_ms DESC);
+            CREATE INDEX IF NOT EXISTS idx_local_sale_items_sale
+                ON local_sale_items(workspace_id, sale_id);
+
+            CREATE TABLE IF NOT EXISTS local_purchases (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                purchase_number TEXT NOT NULL,
+                supplier_id TEXT,
+                reference_number TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL CHECK (status IN ('CONFIRMED', 'CANCELLED')),
+                subtotal REAL NOT NULL CHECK (subtotal >= 0),
+                total REAL NOT NULL CHECK (total >= 0),
+                notes TEXT NOT NULL DEFAULT '',
+                cancel_reason TEXT NOT NULL DEFAULT '',
+                created_by TEXT NOT NULL,
+                purchase_date_ms INTEGER NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                UNIQUE (workspace_id, purchase_number),
+                UNIQUE (id, workspace_id),
+                FOREIGN KEY (workspace_id) REFERENCES workspaces(id),
+                FOREIGN KEY (supplier_id, workspace_id) REFERENCES local_suppliers(id, workspace_id),
+                FOREIGN KEY (created_by) REFERENCES local_users(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS local_purchase_items (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                purchase_id TEXT NOT NULL,
+                variant_id TEXT NOT NULL,
+                quantity REAL NOT NULL CHECK (quantity > 0),
+                unit_cost REAL NOT NULL CHECK (unit_cost >= 0),
+                total_cost REAL NOT NULL CHECK (total_cost >= 0),
+                FOREIGN KEY (purchase_id, workspace_id) REFERENCES local_purchases(id, workspace_id),
+                FOREIGN KEY (variant_id, workspace_id) REFERENCES local_product_variants(id, workspace_id)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_local_purchases_workspace_date
+                ON local_purchases(workspace_id, purchase_date_ms DESC);
+            CREATE INDEX IF NOT EXISTS idx_local_purchase_items_purchase
+                ON local_purchase_items(workspace_id, purchase_id);
+
+            CREATE TABLE IF NOT EXISTS local_repairs (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                repair_number TEXT NOT NULL,
+                customer_id TEXT,
+                device_brand TEXT NOT NULL,
+                device_model TEXT NOT NULL,
+                imei TEXT NOT NULL DEFAULT '',
+                serial_number TEXT NOT NULL DEFAULT '',
+                device_condition TEXT NOT NULL DEFAULT '',
+                accessories_received TEXT NOT NULL DEFAULT '',
+                problem_reported TEXT NOT NULL,
+                diagnosis TEXT NOT NULL DEFAULT '',
+                work_performed TEXT NOT NULL DEFAULT '',
+                notes TEXT NOT NULL DEFAULT '',
+                repair_price REAL NOT NULL CHECK (repair_price >= 0),
+                parts_cost REAL NOT NULL DEFAULT 0 CHECK (parts_cost >= 0),
+                profit REAL NOT NULL DEFAULT 0,
+                status TEXT NOT NULL CHECK (status IN ('NEW', 'IN_PROGRESS', 'WAITING_PARTS', 'READY', 'COMPLETED', 'CANCELLED')),
+                created_by TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                UNIQUE (workspace_id, repair_number),
+                UNIQUE (id, workspace_id),
+                FOREIGN KEY (workspace_id) REFERENCES workspaces(id),
+                FOREIGN KEY (customer_id, workspace_id) REFERENCES local_customers(id, workspace_id),
+                FOREIGN KEY (created_by) REFERENCES local_users(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS local_repair_parts (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                repair_id TEXT NOT NULL,
+                variant_id TEXT NOT NULL,
+                quantity REAL NOT NULL CHECK (quantity > 0),
+                unit_cost REAL NOT NULL CHECK (unit_cost >= 0),
+                total_cost REAL NOT NULL CHECK (total_cost >= 0),
+                created_at_ms INTEGER NOT NULL,
+                FOREIGN KEY (repair_id, workspace_id) REFERENCES local_repairs(id, workspace_id),
+                FOREIGN KEY (variant_id, workspace_id) REFERENCES local_product_variants(id, workspace_id)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_local_repairs_workspace_date
+                ON local_repairs(workspace_id, created_at_ms DESC);
+            CREATE INDEX IF NOT EXISTS idx_local_repair_parts_repair
+                ON local_repair_parts(workspace_id, repair_id);
+
+            CREATE TABLE IF NOT EXISTS local_payments (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                entity_type TEXT NOT NULL CHECK (entity_type IN ('SALE', 'PURCHASE', 'REPAIR')),
+                entity_id TEXT NOT NULL,
+                amount REAL NOT NULL CHECK (amount > 0),
+                payment_method TEXT NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                created_by TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                FOREIGN KEY (workspace_id) REFERENCES workspaces(id),
+                FOREIGN KEY (created_by) REFERENCES local_users(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS local_expenses (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                category TEXT NOT NULL,
+                description TEXT NOT NULL,
+                amount REAL NOT NULL CHECK (amount > 0),
+                expense_date_ms INTEGER NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                created_by TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL,
+                FOREIGN KEY (workspace_id) REFERENCES workspaces(id),
+                FOREIGN KEY (created_by) REFERENCES local_users(id)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_local_payments_workspace_date
+                ON local_payments(workspace_id, created_at_ms DESC);
+            CREATE INDEX IF NOT EXISTS idx_local_expenses_workspace_date
+                ON local_expenses(workspace_id, expense_date_ms DESC);
+
+            PRAGMA user_version = 5;"
+        ).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+
     Ok(())
 }
 
@@ -341,14 +516,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_creates_version_four_schema() {
+    fn migration_creates_version_five_schema() {
         let connection = Connection::open_in_memory().expect("open in-memory database");
         migrate(&connection).expect("apply initial migration");
 
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read schema version");
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
 
         for table in [
             "app_metadata",
@@ -365,7 +540,14 @@ mod tests {
             "local_customers",
             "local_stock_movements",
             "local_audit_logs",
-            "local_audit_logs",
+            "local_sales",
+            "local_sale_items",
+            "local_purchases",
+            "local_purchase_items",
+            "local_repairs",
+            "local_repair_parts",
+            "local_payments",
+            "local_expenses",
         ] {
             let exists: i64 = connection
                 .query_row(
@@ -387,7 +569,7 @@ mod tests {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read schema version");
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
     }
 
     #[test]
@@ -516,7 +698,7 @@ mod tests {
 
         migrate(&connection).expect("upgrade to latest schema");
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).expect("read version");
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
 
         let preserved: String = connection.query_row(
             "SELECT payload_json FROM cached_documents WHERE document_id = 'product-1'",
