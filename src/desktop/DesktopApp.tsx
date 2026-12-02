@@ -14,20 +14,76 @@ interface AuthStatus {
 interface LocalSession {
   token: string;
   userId: string;
+  workspaceId: string;
   username: string;
   displayName: string;
   role: string;
 }
+interface ReferenceItem {
+  id: string;
+  referenceType: 'category' | 'brand' | 'quality' | 'technology';
+  name: string;
+  active: boolean;
+}
+interface ProductItem {
+  productId: string;
+  productName: string;
+  productType: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  brandId: string | null;
+  brandName: string | null;
+  description: string;
+  productActive: boolean;
+  variantId: string;
+  sku: string;
+  qualityId: string | null;
+  qualityName: string | null;
+  technologyId: string | null;
+  technologyName: string | null;
+  purchasePrice: number;
+  sellingPrice: number;
+  averageCost: number;
+  currentStock: number;
+  minimumStock: number;
+  variantActive: boolean;
+}
+interface CatalogSnapshot {
+  references: ReferenceItem[];
+  products: ProductItem[];
+}
+
+const emptyProduct = {
+  name: '',
+  productType: 'SPARE_PART',
+  categoryId: '',
+  brandId: '',
+  description: '',
+  sku: '',
+  qualityId: '',
+  technologyId: '',
+  purchasePrice: '0',
+  sellingPrice: '0',
+  averageCost: '0',
+  currentStock: '0',
+  minimumStock: '0',
+};
 
 export default function DesktopApp() {
   const [status, setStatus] = useState<DatabaseStatus | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [session, setSession] = useState<LocalSession | null>(null);
+  const [catalog, setCatalog] = useState<CatalogSnapshot>({ references: [], products: [] });
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [referenceType, setReferenceType] = useState<ReferenceItem['referenceType']>('category');
+  const [referenceName, setReferenceName] = useState('');
+  const [product, setProduct] = useState(emptyProduct);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(false);
 
   async function refresh() {
     const [database, auth] = await Promise.all([
@@ -36,6 +92,16 @@ export default function DesktopApp() {
     ]);
     setStatus(database);
     setAuthStatus(auth);
+  }
+
+  async function refreshCatalog(token: string) {
+    setCatalogLoading(true);
+    try {
+      const result = await invoke<CatalogSnapshot>('list_catalog', { token });
+      setCatalog(result);
+    } finally {
+      setCatalogLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -53,10 +119,23 @@ export default function DesktopApp() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (!session) {
+      setCatalog({ references: [], products: [] });
+      return;
+    }
+    let active = true;
+    invoke<CatalogSnapshot>('list_catalog', { token: session.token })
+      .then(result => { if (active) setCatalog(result); })
+      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : String(reason)); });
+    return () => { active = false; };
+  }, [session?.token]);
+
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const result = authStatus?.setupRequired
         ? await invoke<LocalSession>('create_first_admin', { username, displayName, password })
@@ -78,12 +157,89 @@ export default function DesktopApp() {
       await invoke('logout_local', { token: session.token });
       setSession(null);
       setPassword('');
+      setNotice('You have signed out.');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setBusy(false);
     }
   }
+
+  async function handleCreateReference(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await invoke('create_reference', {
+        token: session.token,
+        referenceType,
+        name: referenceName,
+      });
+      setReferenceName('');
+      await refreshCatalog(session.token);
+      setNotice('Reference saved locally.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await invoke('create_product', {
+        token: session.token,
+        input: {
+          name: product.name,
+          productType: product.productType,
+          categoryId: product.categoryId || null,
+          brandId: product.brandId || null,
+          description: product.description,
+          sku: product.sku,
+          qualityId: product.qualityId || null,
+          technologyId: product.technologyId || null,
+          purchasePrice: Number(product.purchasePrice),
+          sellingPrice: Number(product.sellingPrice),
+          averageCost: Number(product.averageCost),
+          currentStock: Number(product.currentStock),
+          minimumStock: Number(product.minimumStock),
+        },
+      });
+      setProduct(emptyProduct);
+      await refreshCatalog(session.token);
+      await refresh();
+      setNotice('Product and opening stock saved in one local database transaction.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleArchive(productId: string) {
+    if (!session || !window.confirm('Archive this product and its variants? Historical stock records will be preserved.')) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await invoke('archive_product', { token: session.token, productId });
+      await refreshCatalog(session.token);
+      setNotice('Product archived. Historical records were preserved.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const referencesOf = (type: ReferenceItem['referenceType']) =>
+    catalog.references.filter(item => item.referenceType === type && item.active);
 
   return (
     <main className="desktop-shell">
@@ -118,7 +274,7 @@ export default function DesktopApp() {
         {status && (
           <div className="metrics">
             <div className="metric"><strong>{status.schema_version}</strong><span>Schema version</span></div>
-            <div className="metric"><strong>{status.cached_documents}</strong><span>Cached records</span></div>
+            <div className="metric"><strong>{catalog.products.length}</strong><span>Product variants</span></div>
             <div className="metric"><strong>{authStatus?.activeUsers ?? '—'}</strong><span>Local accounts</span></div>
           </div>
         )}
@@ -157,25 +313,160 @@ export default function DesktopApp() {
       )}
 
       {session && (
-        <section className="auth-card signed-in">
-          <div className="card-kicker">LOCAL SESSION ACTIVE</div>
-          <h2>Welcome, {session.displayName}</h2>
-          <p className="auth-copy">Signed in as <strong>{session.username}</strong> · {session.role}</p>
-          <button type="button" className="secondary-button" onClick={handleLogout} disabled={busy}>Sign out</button>
-        </section>
+        <>
+          <section className="auth-card signed-in">
+            <div className="session-heading">
+              <div>
+                <div className="card-kicker">LOCAL SESSION ACTIVE</div>
+                <h2>Welcome, {session.displayName}</h2>
+                <p className="auth-copy">Signed in as <strong>{session.username}</strong> · {session.role}</p>
+              </div>
+              <button type="button" className="secondary-button" onClick={handleLogout} disabled={busy}>Sign out</button>
+            </div>
+          </section>
+
+          <section className="workspace-section">
+            <div className="section-heading">
+              <div>
+                <div className="card-kicker">INVENTORY FOUNDATION</div>
+                <h2>Catalog and references</h2>
+              </div>
+              <button type="button" className="secondary-button" onClick={() => refreshCatalog(session.token)} disabled={busy || catalogLoading}>
+                {catalogLoading ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
+
+            <div className="catalog-grid">
+              <form className="panel-form" onSubmit={handleCreateReference}>
+                <h3>Add a reference</h3>
+                <label>Reference type
+                  <select value={referenceType} onChange={event => setReferenceType(event.target.value as ReferenceItem['referenceType'])}>
+                    <option value="category">Category</option>
+                    <option value="brand">Brand</option>
+                    <option value="quality">Quality grade</option>
+                    <option value="technology">Technology</option>
+                  </select>
+                </label>
+                <label>Name
+                  <input required maxLength={120} value={referenceName} onChange={event => setReferenceName(event.target.value)} placeholder="e.g. Screens, Samsung, OEM…" />
+                </label>
+                <button type="submit" disabled={busy}>Save reference locally</button>
+                <div className="reference-summary">
+                  {(['category', 'brand', 'quality', 'technology'] as const).map(type => (
+                    <div key={type}><span>{type}</span><strong>{referencesOf(type).length}</strong></div>
+                  ))}
+                </div>
+              </form>
+
+              <form className="panel-form product-form" onSubmit={handleCreateProduct}>
+                <h3>Add a product and variant</h3>
+                <div className="form-grid">
+                  <label>Product name
+                    <input required maxLength={120} value={product.name} onChange={event => setProduct({...product, name: event.target.value})} />
+                  </label>
+                  <label>Type
+                    <select value={product.productType} onChange={event => setProduct({...product, productType: event.target.value})}>
+                      <option value="SPARE_PART">Spare part</option>
+                      <option value="ACCESSORY">Accessory</option>
+                    </select>
+                  </label>
+                  <label>SKU
+                    <input required maxLength={64} value={product.sku} onChange={event => setProduct({...product, sku: event.target.value})} />
+                  </label>
+                  <label>Category
+                    <select value={product.categoryId} onChange={event => setProduct({...product, categoryId: event.target.value})}>
+                      <option value="">None</option>
+                      {referencesOf('category').map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Brand
+                    <select value={product.brandId} onChange={event => setProduct({...product, brandId: event.target.value})}>
+                      <option value="">None</option>
+                      {referencesOf('brand').map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Quality
+                    <select value={product.qualityId} onChange={event => setProduct({...product, qualityId: event.target.value})}>
+                      <option value="">None</option>
+                      {referencesOf('quality').map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Technology
+                    <select value={product.technologyId} onChange={event => setProduct({...product, technologyId: event.target.value})}>
+                      <option value="">None</option>
+                      {referencesOf('technology').map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Purchase price
+                    <input type="number" min="0" step="0.01" required value={product.purchasePrice} onChange={event => setProduct({...product, purchasePrice: event.target.value})} />
+                  </label>
+                  <label>Selling price
+                    <input type="number" min="0" step="0.01" required value={product.sellingPrice} onChange={event => setProduct({...product, sellingPrice: event.target.value})} />
+                  </label>
+                  <label>Average cost
+                    <input type="number" min="0" step="0.01" required value={product.averageCost} onChange={event => setProduct({...product, averageCost: event.target.value})} />
+                  </label>
+                  <label>Opening stock
+                    <input type="number" min="0" step="0.01" required value={product.currentStock} onChange={event => setProduct({...product, currentStock: event.target.value})} />
+                  </label>
+                  <label>Minimum stock
+                    <input type="number" min="0" step="0.01" required value={product.minimumStock} onChange={event => setProduct({...product, minimumStock: event.target.value})} />
+                  </label>
+                </div>
+                <label>Description
+                  <textarea rows={2} value={product.description} onChange={event => setProduct({...product, description: event.target.value})} />
+                </label>
+                <button type="submit" disabled={busy}>Create product and variant</button>
+              </form>
+            </div>
+          </section>
+
+          <section className="workspace-section">
+            <div className="section-heading">
+              <div>
+                <div className="card-kicker">LOCAL SQLITE RECORDS</div>
+                <h2>Products</h2>
+              </div>
+              <span className="count-pill">{catalog.products.length} variants</span>
+            </div>
+            {catalog.products.length === 0 ? (
+              <div className="empty-state">No products yet. Add references, then create your first product above.</div>
+            ) : (
+              <div className="table-wrap">
+                <table className="product-table">
+                  <thead><tr><th>Product / SKU</th><th>Category</th><th>Stock</th><th>Selling price</th><th>Status</th><th></th></tr></thead>
+                  <tbody>
+                    {catalog.products.map(item => (
+                      <tr key={item.variantId}>
+                        <td><strong>{item.productName}</strong><small>{item.sku} · {item.brandName || 'No brand'}</small></td>
+                        <td>{item.categoryName || '—'}</td>
+                        <td>{item.currentStock} <small>min {item.minimumStock}</small></td>
+                        <td>{item.sellingPrice.toFixed(2)}</td>
+                        <td><span className={item.productActive && item.variantActive ? 'table-state active' : 'table-state'}>{item.productActive && item.variantActive ? 'Active' : 'Archived'}</span></td>
+                        <td>{item.productActive && <button className="archive-button" type="button" disabled={busy} onClick={() => handleArchive(item.productId)}>Archive</button>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </>
       )}
 
       {error && <p className="error-message global-error">{error}</p>}
+      {notice && <p className="success-message">{notice}</p>}
 
       <section className="notice">
         <div className="notice-icon">i</div>
         <div>
-          <h3>Desktop foundation — business modules are next</h3>
+          <h3>Offline migration in progress</h3>
           <p>
-            Local administrator setup and sign-in are being established first.
-            Inventory, customers, repairs, purchases, sales, expenses, reports,
-            and backup/restore still need their SQLite repositories and screens.
-            The Web Edition and its Firebase services remain separate and unchanged.
+            Local authentication, references, products, variants, opening stock,
+            archiving and audit records now use SQLite. Sales, purchases, repairs,
+            customers, supplier workflows, expenses, reports and backup/restore
+            still need their dedicated local repositories and screens.
+            The Web Edition and Firebase services remain separate.
           </p>
         </div>
       </section>
