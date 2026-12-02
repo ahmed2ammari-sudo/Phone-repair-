@@ -1,0 +1,41 @@
+name: DEVICIO baseline validation
+
+on:
+  push:
+    branches:
+      - devicio-desktop
+  pull_request:
+    branches:
+      - devicio-desktop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devicio-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Type-check and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: TypeScript validation
+        run: npm run lint
+
+      - name: Vite production build
+        run: npm run build
