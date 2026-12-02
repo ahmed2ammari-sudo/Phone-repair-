@@ -1,0 +1,32 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+
+:root{font-family:'DM Sans',Segoe UI, sans-serif;color:#e8eef8;background:#0b1220;font-synthesis:none;text-rendering:optimizeLegibility}
+*{box-sizing:border-box}
+body{margin:0;min-width:320px;min-height:100vh}
+.desktop-shell{max-width:1120px;margin:0 auto;padding:34px 42px 26px}
+.topbar{display:flex;align-items:center;gap:14px;border-bottom:1px solid #243147;padding-bottom:24px}
+.brand-mark{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#1d4ed8;color:white;font-family:'Space Grotesk',sans-serif;font-size:24px;font-weight:700}
+.brand-name{font-family:'Space Grotesk',sans-serif;font-size:17px;font-weight:700;letter-spacing:.12em}
+.brand-subtitle{margin-top:3px;color:#8190a8;font-size:10px;letter-spacing:.16em}
+.edition-pill{margin-left:auto;border:1px solid #31425c;border-radius:999px;padding:8px 12px;color:#a9bbd5;font-size:10px;letter-spacing:.12em}
+.hero{padding:76px 0 42px;max-width:760px}
+.eyebrow,.card-kicker{color:#60a5fa;font-size:11px;font-weight:700;letter-spacing:.18em}
+h1{margin:18px 0;font-family:'Space Grotesk',sans-serif;font-size:clamp(42px,6vw,68px);line-height:1.06;letter-spacing:-.055em}
+h1 span{color:#6da8ff}
+.hero-copy{max-width:620px;color:#9aaac1;font-size:16px;line-height:1.8}
+.status-card{border:1px solid #2b3a51;border-radius:18px;background:linear-gradient(135deg,#121e31,#101a2b);padding:26px}
+.card-heading{display:flex;justify-content:space-between;align-items:center;gap:20px}
+h2{margin:7px 0 0;font-family:'Space Grotesk',sans-serif;font-size:22px}
+.state{border-radius:999px;padding:7px 11px;font-size:10px;font-weight:700;letter-spacing:.12em}
+.state-ok{background:#123a32;color:#6ee7b7}.state-error{background:#451f2a;color:#fda4af}.state-wait{background:#29364a;color:#cbd5e1}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:28px}
+.metric{border:1px solid #2a3a52;border-radius:12px;padding:17px}
+.metric strong{display:block;font-family:'Space Grotesk',sans-serif;font-size:28px}
+.metric span{display:block;margin-top:5px;color:#91a1b8;font-size:12px}
+.muted-message,.error-message{margin:22px 0 0;color:#9aaac1;font-size:13px}.error-message{color:#fda4af}
+.notice{display:flex;gap:14px;margin-top:20px;padding:20px;border:1px solid #4b3d25;border-radius:14px;background:#211d16}
+.notice-icon{flex:0 0 24px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#5b431d;color:#fcd34d;font-weight:700}
+.notice h3{margin:1px 0 8px;font-size:14px;color:#f5d79a}
+.notice p{margin:0;color:#b8aa90;font-size:12px;line-height:1.75}
+.footer{display:flex;justify-content:space-between;gap:12px;margin-top:46px;color:#65758d;font-size:9px;letter-spacing:.13em}
+@media(max-width:650px){.desktop-shell{padding:22px 18px}.hero{padding:55px 0 32px}.metrics{grid-template-columns:1fr}.footer{flex-direction:column}.edition-pill{font-size:8px}}
