@@ -7,13 +7,12 @@ import { defineConfig } from 'vite';
 const rootDir = fileURLToPath(new URL('.', import.meta.url));
 
 export default defineConfig({
-  configFile: false,
   root: rootDir,
   base: './',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      '@': path.resolve(rootDir, 'src'),
+      '@': path.resolve(rootDir, '.'),
     },
   },
   server: {
