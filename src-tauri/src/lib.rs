@@ -33,7 +33,10 @@ pub fn run() {
             transactions::cancel_purchase,
             transactions::create_repair,
             transactions::consume_repair_part,
-            transactions::update_repair_status
+            transactions::update_repair_status,
+            transactions::create_expense,
+            transactions::add_payment,
+            transactions::list_finance
         ])
         .run(tauri::generate_context!())
         .expect("error while running DEVICIO");
