@@ -1,4 +1,5 @@
 mod auth;
+mod catalog;
 mod database;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -16,7 +17,12 @@ pub fn run() {
             auth::auth_status,
             auth::create_first_admin,
             auth::login_local,
-            auth::logout_local
+            auth::logout_local,
+            catalog::list_catalog,
+            catalog::create_reference,
+            catalog::create_product,
+            catalog::archive_product,
+            catalog::list_active_suppliers
         ])
         .run(tauri::generate_context!())
         .expect("error while running DEVICIO");
