@@ -673,3 +673,210 @@ mod tests {
         assert_eq!(weighted_average_cost(0.0, 0.0, 3.0, 50.0), 50.0);
     }
 }
+
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpenseInput {
+    pub category: String,
+    pub description: String,
+    pub amount: f64,
+    pub expense_date_ms: i64,
+    pub notes: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaymentInput {
+    pub entity_type: String,
+    pub entity_id: String,
+    pub amount: f64,
+    pub payment_method: String,
+    pub notes: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpenseItem {
+    pub id: String,
+    pub category: String,
+    pub description: String,
+    pub amount: f64,
+    pub expense_date_ms: i64,
+    pub notes: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaymentItem {
+    pub id: String,
+    pub entity_type: String,
+    pub entity_id: String,
+    pub amount: f64,
+    pub payment_method: String,
+    pub notes: String,
+    pub created_at_ms: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FinanceSnapshot {
+    pub expenses: Vec<ExpenseItem>,
+    pub payments: Vec<PaymentItem>,
+}
+
+#[tauri::command]
+pub fn create_expense(
+    app: AppHandle,
+    state: State<'_, LocalAuthState>,
+    token: String,
+    input: ExpenseInput,
+) -> Result<String, String> {
+    let (user_id, workspace_id) = auth::require_identity(&state, &token)?;
+    let category = input.category.trim();
+    let description = input.description.trim();
+    if category.is_empty() || category.chars().count() > 80 {
+        return Err("Expense category must contain 1–80 characters".into());
+    }
+    if description.is_empty() || description.chars().count() > 240 {
+        return Err("Expense description must contain 1–240 characters".into());
+    }
+    if !input.amount.is_finite() || input.amount <= 0.0 || input.expense_date_ms <= 0 {
+        return Err("Expense amount and date must be valid".into());
+    }
+
+    let id = new_id();
+    let timestamp = now_ms()?;
+    let path = database::database_path(&app)?;
+    let mut connection = database::open_database(&path)?;
+    let tx = connection.transaction().map_err(|error| error.to_string())?;
+    tx.execute(
+        "INSERT INTO local_expenses
+         (id, workspace_id, category, description, amount, expense_date_ms, notes, created_by, created_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            id, workspace_id, category, description, input.amount,
+            input.expense_date_ms, input.notes.unwrap_or_default(), user_id, timestamp
+        ],
+    ).map_err(|error| error.to_string())?;
+    tx.execute(
+        "INSERT INTO local_audit_logs
+         (id, workspace_id, user_id, action, entity_type, entity_id, details, created_at_ms)
+         VALUES (?1, ?2, ?3, 'EXPENSE_CREATE', 'expense', ?4, ?5, ?6)",
+        params![new_id(), workspace_id, user_id, id, format!("{category}: {description}"), timestamp],
+    ).map_err(|error| error.to_string())?;
+    tx.commit().map_err(|error| error.to_string())?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn add_payment(
+    app: AppHandle,
+    state: State<'_, LocalAuthState>,
+    token: String,
+    input: PaymentInput,
+) -> Result<String, String> {
+    let (user_id, workspace_id) = auth::require_identity(&state, &token)?;
+    if !input.amount.is_finite() || input.amount <= 0.0 {
+        return Err("Payment amount must be greater than zero".into());
+    }
+    if !matches!(input.payment_method.as_str(), "CASH" | "CARD" | "BANK_TRANSFER" | "OTHER") {
+        return Err("Unsupported payment method".into());
+    }
+
+    let path = database::database_path(&app)?;
+    let mut connection = database::open_database(&path)?;
+    let tx = connection.transaction().map_err(|error| error.to_string())?;
+
+    let (table, total_column) = match input.entity_type.as_str() {
+        "SALE" => ("local_sales", "total"),
+        "PURCHASE" => ("local_purchases", "total"),
+        "REPAIR" => ("local_repairs", "repair_price"),
+        _ => return Err("Payment entity must be SALE, PURCHASE or REPAIR".into()),
+    };
+    let sql = format!("SELECT {total_column} FROM {table} WHERE id = ?1 AND workspace_id = ?2");
+    let total: f64 = tx.query_row(&sql, params![input.entity_id, workspace_id], |row| row.get(0))
+        .optional().map_err(|error| error.to_string())?
+        .ok_or_else(|| "Payment target was not found".to_string())?;
+    let paid: f64 = tx.query_row(
+        "SELECT COALESCE(SUM(amount), 0) FROM local_payments
+         WHERE entity_type = ?1 AND entity_id = ?2 AND workspace_id = ?3",
+        params![input.entity_type, input.entity_id, workspace_id],
+        |row| row.get(0),
+    ).map_err(|error| error.to_string())?;
+    if input.amount > (total - paid) + 0.000001 {
+        return Err(format!("Payment exceeds the remaining balance of {:.2}", (total - paid).max(0.0)));
+    }
+
+    let id = new_id();
+    let timestamp = now_ms()?;
+    tx.execute(
+        "INSERT INTO local_payments
+         (id, workspace_id, entity_type, entity_id, amount, payment_method, notes, created_by, created_at_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            id, workspace_id, input.entity_type, input.entity_id,
+            input.amount, input.payment_method, input.notes.unwrap_or_default(), user_id, timestamp
+        ],
+    ).map_err(|error| error.to_string())?;
+    tx.execute(
+        "INSERT INTO local_audit_logs
+         (id, workspace_id, user_id, action, entity_type, entity_id, details, created_at_ms)
+         VALUES (?1, ?2, ?3, 'PAYMENT_CREATE', 'payment', ?4, ?5, ?6)",
+        params![new_id(), workspace_id, user_id, id, format!("{} payment: {:.2}", input.entity_type, input.amount), timestamp],
+    ).map_err(|error| error.to_string())?;
+    tx.commit().map_err(|error| error.to_string())?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn list_finance(
+    app: AppHandle,
+    state: State<'_, LocalAuthState>,
+    token: String,
+) -> Result<FinanceSnapshot, String> {
+    let (_, workspace_id) = auth::require_identity(&state, &token)?;
+    let path = database::database_path(&app)?;
+    let connection = database::open_database(&path)?;
+
+    let expenses = {
+        let mut statement = connection.prepare(
+            "SELECT id, category, description, amount, expense_date_ms, notes
+             FROM local_expenses WHERE workspace_id = ?1
+             ORDER BY expense_date_ms DESC LIMIT 500"
+        ).map_err(|error| error.to_string())?;
+        let rows = statement.query_map([&workspace_id], |row| {
+            Ok(ExpenseItem {
+                id: row.get(0)?,
+                category: row.get(1)?,
+                description: row.get(2)?,
+                amount: row.get(3)?,
+                expense_date_ms: row.get(4)?,
+                notes: row.get(5)?,
+            })
+        }).map_err(|error| error.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?
+    };
+
+    let payments = {
+        let mut statement = connection.prepare(
+            "SELECT id, entity_type, entity_id, amount, payment_method, notes, created_at_ms
+             FROM local_payments WHERE workspace_id = ?1
+             ORDER BY created_at_ms DESC LIMIT 500"
+        ).map_err(|error| error.to_string())?;
+        let rows = statement.query_map([&workspace_id], |row| {
+            Ok(PaymentItem {
+                id: row.get(0)?,
+                entity_type: row.get(1)?,
+                entity_id: row.get(2)?,
+                amount: row.get(3)?,
+                payment_method: row.get(4)?,
+                notes: row.get(5)?,
+                created_at_ms: row.get(6)?,
+            })
+        }).map_err(|error| error.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?
+    };
+
+    Ok(FinanceSnapshot { expenses, payments })
+}
