@@ -379,7 +379,7 @@ mod tests {
 
         migrate(&connection).expect("upgrade to latest schema");
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).expect("read version");
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
 
         let preserved: String = connection.query_row(
             "SELECT payload_json FROM cached_documents WHERE document_id = 'product-1'",
