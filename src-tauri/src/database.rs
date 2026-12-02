@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 pub(crate) fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
     let mut dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -132,6 +132,26 @@ fn migrate(connection: &Connection) -> Result<(), String> {
         tx.commit().map_err(|e| e.to_string())?;
     }
 
+
+    if current_version < 3 {
+        let tx = connection.unchecked_transaction().map_err(|e| e.to_string())?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS workspaces (
+                id TEXT PRIMARY KEY NOT NULL,
+                name TEXT NOT NULL,
+                created_at_ms INTEGER NOT NULL
+            );
+            ALTER TABLE local_users ADD COLUMN workspace_id TEXT REFERENCES workspaces(id);
+            INSERT OR IGNORE INTO workspaces (id, name, created_at_ms)
+                SELECT id, display_name, created_at_ms FROM local_users;
+            UPDATE local_users SET workspace_id = id WHERE workspace_id IS NULL;
+            CREATE INDEX IF NOT EXISTS idx_local_users_workspace
+                ON local_users(workspace_id, is_active);
+            PRAGMA user_version = 3;"
+        ).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+
     Ok(())
 }
 
@@ -192,14 +212,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migration_creates_version_two_schema() {
+    fn migration_creates_version_three_schema() {
         let connection = Connection::open_in_memory().expect("open in-memory database");
         migrate(&connection).expect("apply initial migration");
 
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("read schema version");
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
 
         for table in [
             "app_metadata",
@@ -208,6 +228,7 @@ mod tests {
             "sync_conflicts",
             "sync_log",
             "local_users",
+            "workspaces",
         ] {
             let exists: i64 = connection
                 .query_row(
@@ -387,6 +408,31 @@ mod tests {
         let second = connection.execute(insert, ["admin-2", "another-admin"]);
         assert!(second.is_err(), "a second admin must be rejected by SQLite");
     }
+
+    #[test]
+    fn workspace_is_created_for_existing_local_admin() {
+        let connection = Connection::open_in_memory().expect("open in-memory database");
+        migrate(&connection).expect("apply schema");
+
+        connection.execute(
+            "INSERT INTO workspaces (id, name, created_at_ms) VALUES ('workspace-1', 'Workshop', 1)",
+            [],
+        ).expect("create workspace");
+        connection.execute(
+            "INSERT INTO local_users
+             (id, username, display_name, password_hash, role, is_active, created_at_ms, updated_at_ms, workspace_id)
+             VALUES ('admin-1', 'admin', 'Admin', 'hash', 'admin', 1, 1, 1, 'workspace-1')",
+            [],
+        ).expect("insert workspace admin");
+
+        let workspace: String = connection.query_row(
+            "SELECT workspace_id FROM local_users WHERE id = 'admin-1'",
+            [],
+            |row| row.get(0),
+        ).expect("read workspace");
+        assert_eq!(workspace, "workspace-1");
+    }
+
 }
 
 
