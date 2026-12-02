@@ -220,3 +220,40 @@ pub fn logout_local(
         .remove(&token);
     Ok(())
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use argon2::password_hash::{PasswordHasher, PasswordVerifier, SaltString};
+    use rand_core::OsRng;
+
+    #[test]
+    fn password_hash_verifies_correct_password_only() {
+        let password = "A-strong-local-password-2026!";
+        let salt = SaltString::generate(&mut OsRng);
+        let hash = Argon2::default()
+            .hash_password(password.as_bytes(), &salt)
+            .expect("hash password")
+            .to_string();
+        let parsed = PasswordHash::new(&hash).expect("parse password hash");
+
+        assert!(Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok());
+        assert!(Argon2::default().verify_password(b"wrong-password", &parsed).is_err());
+        assert!(!hash.contains(password), "stored value must be a hash, not plaintext");
+    }
+
+    #[test]
+    fn session_token_is_random_and_not_empty() {
+        let state = LocalAuthState::default();
+        let user = SessionUser {
+            user_id: "local-user-1".to_string(),
+            username: "admin".to_string(),
+            display_name: "Local Admin".to_string(),
+            role: "admin".to_string(),
+        };
+        let session = create_session(&state, user).expect("create session");
+        assert_eq!(session.token.len(), 64);
+        assert!(state.sessions.lock().expect("lock sessions").contains_key(&session.token));
+    }
+}
