@@ -17,6 +17,7 @@ const ALLOWED_COLLECTIONS = new Set([
   'technologies',
   'deviceModels',
   'suppliers',
+  'users',
 ]);
 
 export function isDesktopRuntime(): boolean {
