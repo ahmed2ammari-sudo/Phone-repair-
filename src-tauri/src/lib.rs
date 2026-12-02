@@ -22,7 +22,10 @@ pub fn run() {
             catalog::create_reference,
             catalog::create_product,
             catalog::archive_product,
-            catalog::list_active_suppliers
+            catalog::list_active_suppliers,
+            catalog::list_contacts,
+            catalog::create_contact,
+            catalog::archive_contact
         ])
         .run(tauri::generate_context!())
         .expect("error while running DEVICIO");
