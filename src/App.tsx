@@ -4,7 +4,8 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 import { useAuthStore } from './store/authStore';
 import { useInventoryStore } from './store/inventoryStore';
-import { getUserProfile, createUserProfile } from './services/userService';
+import { getUserProfile, createUserProfile, type UserProfile } from './services/userService';
+import { isDesktopRuntime, persistDesktopCollection, readDesktopCollection } from './services/desktopCacheService';
 import './i18n/config';
 
 import AppLayout from './components/layout/AppLayout';
@@ -90,13 +91,35 @@ export default function App() {
           }
           setProfile(userProfile);
           setProfileError(false);
+          if (isDesktopRuntime()) {
+            void persistDesktopCollection(user.uid, 'users', [{ id: user.uid, ...userProfile, uid: user.uid }])
+              .catch(cacheError => console.warn('Could not save verified profile locally:', cacheError));
+          }
         } catch (error: any) {
           console.warn("Notice loading profile (using session profile):", error?.message || error);
           // A failed profile read is not proof that onboarding is complete.
           // Keep the profile unresolved and surface the error rather than bypassing onboarding.
-          setProfile(null);
-          setProfileError(true);
-          console.error('Unable to load the user profile; access remains restricted until it can be verified.', error);
+          let restoredFromLocalCache = false;
+          if (isDesktopRuntime()) {
+            try {
+              const cachedProfiles = await readDesktopCollection(user.uid, 'users');
+              const cachedProfile = cachedProfiles.find(item => item.documentId === user.uid);
+              const candidate = cachedProfile?.payload as unknown as UserProfile | undefined;
+              if (candidate?.uid === user.uid && typeof candidate.onboardingCompleted === 'boolean') {
+                setProfile(candidate);
+                setProfileError(false);
+                restoredFromLocalCache = true;
+                console.warn('Using the previously verified local account profile while offline.');
+              }
+            } catch (cacheError) {
+              console.warn('Could not restore the local account profile:', cacheError);
+            }
+          }
+          if (!restoredFromLocalCache) {
+            setProfile(null);
+            setProfileError(true);
+            console.error('Unable to load the user profile; access remains restricted until it can be verified.', error);
+          }
         }
       } else {
         useInventoryStore.getState().clear();
